@@ -1,6 +1,6 @@
 {
   "name": "inline-discussion",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Inline-discussion browser UI for markdown docs with threaded AI conversations.",
   "author": {
     "name": "apohl79"

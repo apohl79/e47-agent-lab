@@ -1,6 +1,6 @@
 {
   "name": "matrix",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Connect Xkodr sessions and an always-on host chat to private Matrix rooms through OAuth.",
   "author": {
     "name": "apohl79"

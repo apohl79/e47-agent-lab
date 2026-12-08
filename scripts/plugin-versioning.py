@@ -16,7 +16,7 @@ HOST_MANIFESTS = {
     "codex": Path(".codex-plugin/plugin.json"),
     "claude": Path(".claude-plugin/plugin.json"),
     # Xkodr retains the legacy manifest directory as its plugin contract.
-    "xkodr": Path(".xedoc-plugin/plugin.json"),
+    "xkodr": Path(".xkodr-plugin/plugin.json"),
 }
 MARKETPLACE_MANIFESTS = {
     "codex": Path(".agents/plugins/marketplace.json"),

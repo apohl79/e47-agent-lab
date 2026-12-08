@@ -1,11 +1,11 @@
 {
   "marketplace": {
     "name": "e47",
-    "version": "3.0.0"
+    "version": "3.0.1"
   },
   "plugins": {
     "reviewers": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "hosts": [
         "codex",
         "claude",
@@ -19,7 +19,7 @@
       ]
     },
     "inline-discussion": {
-      "version": "3.0.0",
+      "version": "3.0.1",
       "hosts": [
         "codex",
         "claude",
@@ -27,7 +27,7 @@
       ]
     },
     "project-context-curator": {
-      "version": "7.0.0",
+      "version": "7.0.1",
       "hosts": [
         "codex",
         "claude",
@@ -35,7 +35,7 @@
       ]
     },
     "matrix": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "hosts": [
         "xkodr"
       ]

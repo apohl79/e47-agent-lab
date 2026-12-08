@@ -597,7 +597,7 @@ def write_test_home(
 ) -> None:
     plugin_root = home / "plugins" / "cache" / "local-test" / "matrix" / "0.13.0"
     shutil.copytree(PLUGIN_ROOT, plugin_root)
-    manifest_path = plugin_root / ".xedoc-plugin" / "plugin.json"
+    manifest_path = plugin_root / ".xkodr-plugin" / "plugin.json"
     manifest = json.loads(manifest_path.read_text())
     manifest["extensions"][0]["entrypoint"] = "./extensions/matrix-e2e-wrapper.sh"
     manifest_path.write_text(json.dumps(manifest, separators=(",", ":")))

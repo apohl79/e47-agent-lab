@@ -1788,7 +1788,7 @@ def test_repository_registers_matrix_and_removes_signal() -> None:
         (REPO_ROOT / ".agents/plugins/marketplace.json").read_text()
     )
     manifest = json.loads(
-        (PLUGIN_ROOT / ".xedoc-plugin" / "plugin.json").read_text()
+        (PLUGIN_ROOT / ".xkodr-plugin" / "plugin.json").read_text()
     )
     names = {entry["name"] for entry in marketplace["plugins"]}
 

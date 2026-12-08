@@ -981,7 +981,7 @@ def test_plugin_entrypoints_gate_on_disabled_environment() -> None:
         (PLUGIN_ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8")
     )
     xkodr_manifest = json.loads(
-        (PLUGIN_ROOT / ".xedoc-plugin/plugin.json").read_text(encoding="utf-8")
+        (PLUGIN_ROOT / ".xkodr-plugin/plugin.json").read_text(encoding="utf-8")
     )
     claude_manifest = json.loads(
         (PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
