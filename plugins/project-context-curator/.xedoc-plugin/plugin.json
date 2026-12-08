@@ -4,7 +4,7 @@
   "author": {
     "name": "Local developer"
   },
-  "hooks": "./hooks/xedoc-hooks.json",
+  "hooks": "./hooks/xkodr-hooks.json",
   "context": {
     "thread": [
       {
@@ -34,5 +34,5 @@
     ],
     "defaultPrompt": "Maintain project context while working in this repository."
   },
-  "version": "6.0.1"
+  "version": "7.0.0"
 }

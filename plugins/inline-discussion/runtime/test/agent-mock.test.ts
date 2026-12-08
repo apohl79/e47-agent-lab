@@ -16,7 +16,7 @@ import {
   THREAD_AGENT_BASE_INSTRUCTIONS,
   type DispatchState,
   type StreamChunk,
-  xedocAgentFactory,
+  xkodrAgentFactory,
 } from '../src/agent.ts';
 
 function chunkLabel(c: StreamChunk): string {
@@ -103,19 +103,19 @@ test('discussion agents disable project-context-curator while preserving their e
   );
 });
 
-test('Xedoc app-server children disable routing and set the Xedoc marker', () => {
+test('Xkodr app-server children disable routing and set the Xkodr marker', () => {
   assert.deepEqual(
-    appServerDiscussionAgentEnvironment('xedoc', {
+    appServerDiscussionAgentEnvironment('xkodr', {
       KEEP_ME: 'yes',
       CODEX_INLINE_DISCUSSION_CHILD: '1',
-      XEDOC_INLINE_DISCUSSION_CHILD: 'stale',
+      XKODR_INLINE_DISCUSSION_CHILD: 'stale',
     }),
     {
       KEEP_ME: 'yes',
       PROJECT_CONTEXT_CURATOR_DISABLED: '1',
-      HARNESS: 'xedoc',
-      XEDOC_DISABLE_MODEL_ROUTER: '1',
-      XEDOC_INLINE_DISCUSSION_CHILD: '1',
+      HARNESS: 'xkodr',
+      XKODR_DISABLE_MODEL_ROUTER: '1',
+      XKODR_INLINE_DISCUSSION_CHILD: '1',
     },
   );
 });
@@ -145,15 +145,15 @@ test('codexAgentFactory streams app-server deltas and records replies', async ()
   await agent.close?.();
 });
 
-test('xedocAgentFactory uses the compatible app-server protocol and identifies Xedoc as the host', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'ind-xedoc-agent-'));
-  const fakeServer = join(root, 'fake-xedoc-app-server.mjs');
+test('xkodrAgentFactory uses the compatible app-server protocol and identifies Xkodr as the host', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ind-xkodr-agent-'));
+  const fakeServer = join(root, 'fake-xkodr-app-server.mjs');
   writeFileSync(fakeServer, fakeCodexAppServer());
 
-  const factory = xedocAgentFactory({ command: process.execPath, args: [fakeServer], cwd: root });
+  const factory = xkodrAgentFactory({ command: process.execPath, args: [fakeServer], cwd: root });
   const agent = factory({ systemPreamble: 'preamble', tools: [] });
   try {
-    assert.equal(agent.provider, 'xedoc');
+    assert.equal(agent.provider, 'xkodr');
     assert.equal((await collectChunkLabels(agent.send('hello'))).at(-1), 'done:streamed codex reply');
   } finally {
     await agent.close?.();

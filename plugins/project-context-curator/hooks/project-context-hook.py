@@ -324,13 +324,13 @@ def installed_host() -> str | None:
                 "PLUGIN_DATA",
                 "CLAUDE_PLUGIN_ROOT",
                 "CLAUDE_PLUGIN_DATA",
-                "XEDOC_PLUGIN_ROOT",
-                "XEDOC_PLUGIN_DATA",
+                "XKODR_PLUGIN_ROOT",
+                "XKODR_PLUGIN_DATA",
             )
             if (value := os.environ.get(name))
         ),
     )
-    for host in ("codex", "xedoc", "claude"):
+    for host in ("codex", "xkodr", "claude"):
         marker = f"{os.sep}.{host}{os.sep}"
         if any(marker in f"{candidate}{os.sep}" for candidate in candidates):
             return host
@@ -338,9 +338,9 @@ def installed_host() -> str | None:
 
 
 def admission_gate_lines() -> tuple[str, ...]:
-    # Xedoc injects the gate through context.thread. Codex does not support
+    # Xkodr injects the gate through context.thread. Codex does not support
     # that manifest field, and Claude Code has always received the gate here.
-    if installed_host() == "xedoc":
+    if installed_host() == "xkodr":
         return ()
     return (ADMISSION_GATE,)
 

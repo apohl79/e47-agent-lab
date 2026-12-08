@@ -1,13 +1,13 @@
 # Matrix (Element)
 
-Matrix is an Xedoc-only session extension and host chat. After approval and setup, it creates
+Matrix is an Xkodr-only session extension and host chat. After approval and setup, it creates
 one private Matrix room for each enabled root session, invites a configured
-target account, mirrors Xedoc user and completed model messages into the room,
+target account, mirrors Xkodr user and completed model messages into the room,
 accepts messages sent from that account in Element as ordinary turns, and
 routes replies to the one active `request_user_input` prompt.
 Matrix-originated turns are not mirrored back into their source room.
 
-It also relays actionable Xedoc approval prompts, including model-routing
+It also relays actionable Xkodr approval prompts, including model-routing
 confirmations. Element receives the approval title, details, and numbered
 choices; reply with the number only (for example, `1`). Standard command and
 file approvals use friendly choices such as “Approve” and “Deny”. User-input
@@ -28,20 +28,20 @@ after a machine reboot uses the same Matrix room. When the session is renamed,
 the room name follows it.
 
 Setup uses Matrix OAuth device authorization. Run `/matrix setup`, enter the
-homeserver URL, then complete the two browser approvals shown by Xedoc:
+homeserver URL, then complete the two browser approvals shown by Xkodr:
 
 - authorize the agent account, which sends model responses and bridge lifecycle
   messages; and
 - authorize your Element account, which sends user messages entered directly
-  in Xedoc and receives Element input.
+  in Xkodr and receives Element input.
 
 The extension verifies each authenticated Matrix ID and requires distinct
 accounts. It registers an OAuth client for each setup flow, retains refresh
 tokens, and automatically refreshes an expired access token before retrying a
-Matrix request. No access token is displayed or pasted into Xedoc.
+Matrix request. No access token is displayed or pasted into Xkodr.
 
 Configuration, OAuth tokens, and per-thread room IDs are stored under
-`~/.xedoc/extensions/matrix` (or `$XEDOC_HOME/extensions/matrix`) with
+`~/.xkodr/extensions/matrix` (or `$XKODR_HOME/extensions/matrix`) with
 restrictive permissions, independent of the installed plugin cache. Existing
 settings and room bindings under `~/.config/xedoc/matrix` are migrated on first
 use without deleting the legacy copies. Legacy static-token settings do not
@@ -54,10 +54,10 @@ is disabled by default after setup. Use `/matrix setup` to reopen the settings
 form, `/matrix` to report bridge status, `/matrix on` to enable the bridge for
 the current session, `/matrix off` to disable it for that session, and
 `/matrix restart` to restart it for that session. `/matrix help` lists every
-command. `/matrix debug on` enables Xedoc-side lifecycle messages for Matrix
+command. `/matrix debug on` enables Xkodr-side lifecycle messages for Matrix
 connection, room creation, room renames, and sync recovery; `/matrix debug off`
 disables those informational messages. Bridge warnings and errors are always
-posted to Xedoc.
+posted to Xkodr.
 
 Rooms created by this version are private and invite-only, but they are not
 end-to-end encrypted. This keeps the dependency-free bridge interoperable with
@@ -66,12 +66,12 @@ security policy permits unencrypted private rooms.
 
 ## Host chat
 
-Installing the plugin with `install.sh --xedoc` also installs a per-user
-launchd (macOS) or systemd (Linux) service. It never starts the Xedoc
+Installing the plugin with `install.sh --xkodr` also installs a per-user
+launchd (macOS) or systemd (Linux) service. It never starts the Xkodr
 app-server itself: while no app-server is running it stays idle, and it
 connects (or reconnects after a restart) once one is available. Once
 `/matrix setup` has completed, the service creates a private room named
-`Xedoc: <hostname> (host)` and a durable Xedoc session in the user's home
+`Xkodr: <hostname> (host)` and a durable Xkodr session in the user's home
 directory. It keeps the same room and session after restarts. The service
 starts at user login on macOS; on Linux, enable systemd user lingering if it
 must start before login.
@@ -91,15 +91,15 @@ Send `/help` in the host room for the supported commands:
 
 Other messages in the host room are forwarded to the home session. Unknown
 slash commands are rejected rather than sent to the model. Session bridges
-still require the normal Xedoc approval and Matrix setup; the host chat does
+still require the normal Xkodr approval and Matrix setup; the host chat does
 not bypass extension approval. If no remote-agent workspaces are configured,
 the host room still works, but project commands are unavailable.
 Element handles some slash commands itself (notably `/help`); enter
 `/plain /help` to send the literal command to the host bridge.
 
-`request_user_input` responses use Xedoc's leased responder capability and
+`request_user_input` responses use Xkodr's leased responder capability and
 retain the host's 10-second window. Matrix approval replies receive a
 declaration-bound 60-second window so a numbered answer can reach the session
-before Xedoc falls back to its local approval screen. A late numbered reply for
-an approval already resolved in Xedoc is discarded instead of becoming a new
+before Xkodr falls back to its local approval screen. A late numbered reply for
+an approval already resolved in Xkodr is discarded instead of becoming a new
 user message.

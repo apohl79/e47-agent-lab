@@ -7,7 +7,7 @@ description: Inline-discussion browser UI — turn a document or recent response
 
 ## Flow
 
-Codex and Xedoc support two runtime modes. The legacy mode keeps this turn
+Codex and Xkodr support two runtime modes. The legacy mode keeps this turn
 alive and handles signal files directly. When the current app-server exposes
 the running main session, use the handoff mode below: the discussion server
 stays alive in a detached `screen` session, and its Apply/Finish events send
@@ -15,12 +15,12 @@ prompts back into that same main session through the generic app-server
 protocol.
 
 1. **Resolve the host.**
-   - Prefer `$HARNESS` when it is `xedoc`, `codex`, or `claude`.
-   - If it is unset or unrecognized, use `xedoc` when `$XEDOC_THREAD_ID` or
-     `$XEDOC_SESSION_JSONL` is set; otherwise use `codex` when
+   - Prefer `$HARNESS` when it is `xkodr`, `codex`, or `claude`.
+   - If it is unset or unrecognized, use `xkodr` when `$XKODR_THREAD_ID` or
+     `$XKODR_SESSION_JSONL` is set; otherwise use `codex` when
      `$CODEX_THREAD_ID` or `$CODEX_SESSION_JSONL` is set; otherwise use
      `claude`.
-   - Xedoc-specific environment variables must use the `XEDOC_` prefix.
+   - Xkodr-specific environment variables must use the `XKODR_` prefix.
 
 2. **Resolve the argument.** The invocation may look like `/inline-discussion:discuss` (no arg), `/inline-discussion:discuss my-title`, `/inline-discussion:discuss docs/some-file.md`, or `/inline-discussion:discuss docs/some-file.pdf`.
    - If the arg is an existing markdown file (`.md` or `.markdown`) → use it as `<DOC_PATH>`; set `<SLUG>` = filename without extension; set `<SOURCE_PATH>` empty; **skip step 3a**. The file can live anywhere — the launcher does not require it under the project root.
@@ -44,16 +44,16 @@ protocol.
    and promotes durable findings with Project Context Curator in that same Apply
    turn. This keeps speculative discussion separate from durable project memory.
 
-3b. **Prefer the Xedoc host GUI panel.** For `<HOST> = xedoc` only, resolve this
+3b. **Prefer the Xkodr host GUI panel.** For `<HOST> = xkodr` only, resolve this
     installed plugin's root from this skill's location (two directories above
     this file), then run:
 
     ```bash
-    "<PLUGIN_ROOT>/runtime/bin/xedoc-panel-open" "<DOC_PATH>"
+    "<PLUGIN_ROOT>/runtime/bin/xkodr-panel-open" "<DOC_PATH>"
     ```
 
     A successful JSON response (`ok: true`) means the host owns the discussion
-    panel and server lifecycle. Report that it opened inside Xedoc and end this
+    panel and server lifecycle. Report that it opened inside Xkodr and end this
     turn. Do not launch a browser, standalone server, `screen`, or wait loop.
     Apply and Finish return directly to this main session; the standalone
     renderer remains available through the panel's browser action.
@@ -64,12 +64,12 @@ protocol.
     extension does not change their flow.
 
 4. **Resolve the main-session JSONL path.**
-   - When `<HOST> = xedoc`, use `$XEDOC_SESSION_JSONL` when set. Otherwise,
-     if `$XEDOC_THREAD_ID` is set, find the current Xedoc rollout file:
+   - When `<HOST> = xkodr`, use `$XKODR_SESSION_JSONL` when set. Otherwise,
+     if `$XKODR_THREAD_ID` is set, find the current Xkodr rollout file:
 
      ```bash
-     XEDOC_RUNTIME_HOME="${XEDOC_HOME:-$HOME/.xedoc}"
-     JSONL_PATH="$(find "$XEDOC_RUNTIME_HOME/sessions" -type f -name "*${XEDOC_THREAD_ID}.jsonl" -print 2>/dev/null | sort | tail -n1)"
+     XKODR_RUNTIME_HOME="${XKODR_HOME:-$HOME/.xkodr}"
+     JSONL_PATH="$(find "$XKODR_RUNTIME_HOME/sessions" -type f -name "*${XKODR_THREAD_ID}.jsonl" -print 2>/dev/null | sort | tail -n1)"
      ```
 
    - When `<HOST> = codex`, use `$CODEX_SESSION_JSONL` when set. Otherwise,
@@ -88,19 +88,19 @@ protocol.
    - If no transcript path is found, create `<session-dir>/main-session.jsonl` with one JSONL line containing the user's current request and use that fallback. Do not fail the discussion just because transcript discovery is unavailable.
 
 4a. **Prefer app-server handoff when the running main session is listed.**
-    This check is only for `<HOST> = codex` or `xedoc`; Claude keeps the
+    This check is only for `<HOST> = codex` or `xkodr`; Claude keeps the
     active-turn flow below. `inline-discussion sessions` is the generic
     app-server discovery command. It uses the same protocol for Codex and
-    Xedoc, with each harness's own socket and `*_` environment variables.
+    Xkodr, with each harness's own socket and `*_` environment variables.
 
     ```bash
     APP_SERVER_SESSION_BRIDGE=""
     APP_SERVER_THREAD_ID=""
     case "$HOST" in
       codex) APP_SERVER_THREAD_ID="${CODEX_THREAD_ID:-}" ;;
-      xedoc) APP_SERVER_THREAD_ID="${XEDOC_THREAD_ID:-}" ;;
+      xkodr) APP_SERVER_THREAD_ID="${XKODR_THREAD_ID:-}" ;;
     esac
-    if [[ ( "$HOST" = codex || "$HOST" = xedoc ) ]] \
+    if [[ ( "$HOST" = codex || "$HOST" = xkodr ) ]] \
       && command -v inline-discussion >/dev/null 2>&1 \
       && [[ -n "$APP_SERVER_THREAD_ID" ]]; then
       APP_SERVER_SESSIONS_JSON="$(inline-discussion sessions --harness "$HOST" 2>/dev/null || true)"
@@ -158,7 +158,7 @@ protocol.
 
    The `inline-discussion` CLI must be on `PATH`. It ships with this marketplace and is installed into `~/bin` (or `~/.local/bin`) by `install.sh`. If the command is missing, tell the user to run `./install.sh` from the marketplace checkout (or via the one-liner) and stop.
 
-   If `<HOST> = codex` or `xedoc`, run this as a background command/session
+   If `<HOST> = codex` or `xkodr`, run this as a background command/session
    and leave it running. It prints the URL quickly, then `--hold` keeps the
    launcher process alive until the user clicks Pause or Finish. Do not wait
    for this command to exit before continuing to **Browser opening** and the
@@ -188,7 +188,7 @@ protocol.
    The command prints the browser URL (single line, `http://127.0.0.1:<port>/`) on stdout. Echo that URL to the user and tell them to open it. The URL is also written to `<session-dir>/url.txt` as a fallback.
 
    **App-server active-session rule.** In legacy mode, keep the main Codex or
-   Xedoc turn open after publishing the URL. The same turn owns the
+   Xkodr turn open after publishing the URL. The same turn owns the
    `inline-discussion wait` heartbeat loop, reads each signal, and handles
    Apply directly. Do not start `inline-discussion watch`, another host CLI
    session, or a second agent session for Apply. The `--hold` launcher must
@@ -226,7 +226,7 @@ protocol.
    Report the surface ref and the workspace it opened in. Do not close the browser tab automatically. If the command fails, fall back to echoing the URL and mention the failure briefly; do not retry with another cmux command.
 
 6. **Loop on signal files (legacy mode only).** Steps 6a–6d repeat until the user clicks Pause or Finish. App-server handoff mode has already returned control to the running main session and must not enter this loop.
-   For Codex, Xedoc, and Claude, continue with the loop below in the current
+   For Codex, Xkodr, and Claude, continue with the loop below in the current
    main agent turn. The app-server harnesses use the bounded heartbeat form in
    step 6a; Claude may use the unbounded form.
    This loop is intentionally unbounded. The browser may sit idle for hours
@@ -237,7 +237,7 @@ protocol.
 
    **Turn-continuation rule (non-negotiable).** While this loop is active you
    MUST NOT emit a final, turn-ending message. On hosts where `wait` runs in a
-   background command/session (Codex or Xedoc), the tool call can *yield* — return
+   background command/session (Codex or Xkodr), the tool call can *yield* — return
    control to you with no output — while the server is still alive and no signal
    has been written yet. An empty/early yield with no signal path is **not** a
    completion event and **not** a reason to stop: it is identical to the exit
@@ -268,9 +268,9 @@ protocol.
         --session-dir "${TMPDIR:-/tmp}/inline-discussion/<SLUG>"
       ```
 
-      **App-server timeout guard.** Codex and Xedoc command sessions can time
+      **App-server timeout guard.** Codex and Xkodr command sessions can time
       out while the browser is correctly idle. When `<HOST> = codex` or
-      `xedoc`, do not use one unbounded wait command. Instead run bounded
+      `xkodr`, do not use one unbounded wait command. Instead run bounded
       heartbeat waits:
 
       ```bash
@@ -342,7 +342,7 @@ Return in plain English:
 - Follow-up punch list extracted from threads/notes (empty list if nothing actionable).
 - The user's chosen next step from the follow-up prompt — omit when the punch list is empty and no prompt was shown.
 - During an in-session Apply, no user-visible report is produced — the browser is the user-facing surface. The follow-up list is processed silently and the loop resumes.
-- In Codex or Xedoc app-server handoff mode, report the URL and detached screen
+- In Codex or Xkodr app-server handoff mode, report the URL and detached screen
   session, then end this turn after startup; the server prompts the same main
   session for later Apply and Finish actions.
 

@@ -15,12 +15,13 @@ VERSION_FILE = "plugin-versions.json"
 HOST_MANIFESTS = {
     "codex": Path(".codex-plugin/plugin.json"),
     "claude": Path(".claude-plugin/plugin.json"),
-    "xedoc": Path(".xedoc-plugin/plugin.json"),
+    # Xkodr retains the legacy manifest directory as its plugin contract.
+    "xkodr": Path(".xedoc-plugin/plugin.json"),
 }
 MARKETPLACE_MANIFESTS = {
     "codex": Path(".agents/plugins/marketplace.json"),
     "claude": Path(".claude-plugin/marketplace.json"),
-    "xedoc": Path(".agents/plugins/marketplace.json"),
+    "xkodr": Path(".agents/plugins/marketplace.json"),
 }
 SEMVER_RE = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
@@ -138,7 +139,7 @@ def collect_errors(root: Path, registry: dict[str, Any], check_versions: bool) -
     try:
         codex_marketplace = read_json(root / MARKETPLACE_MANIFESTS["codex"])
         claude_marketplace = read_json(root / MARKETPLACE_MANIFESTS["claude"])
-        xedoc_marketplace = read_json(root / MARKETPLACE_MANIFESTS["xedoc"])
+        xkodr_marketplace = read_json(root / MARKETPLACE_MANIFESTS["xkodr"])
     except FileNotFoundError as exc:
         errors.append(f"missing marketplace manifest: {exc.filename}")
         return errors
@@ -146,7 +147,7 @@ def collect_errors(root: Path, registry: dict[str, Any], check_versions: bool) -
     for host, manifest in (
         ("codex", codex_marketplace),
         ("claude", claude_marketplace),
-        ("xedoc", xedoc_marketplace),
+        ("xkodr", xkodr_marketplace),
     ):
         if manifest.get("name") != marketplace["name"]:
             errors.append(
@@ -165,14 +166,14 @@ def collect_errors(root: Path, registry: dict[str, Any], check_versions: bool) -
         actual = marketplace_plugin_names(root, host)
         for name in sorted(expected - actual):
             errors.append(f"{MARKETPLACE_MANIFESTS[host]} is missing plugin {name!r}")
-        # Codex and Xedoc share the .agents marketplace manifest. A plugin
-        # may be listed there for Xedoc without also shipping a Codex manifest.
+        # Codex and Xkodr share the .agents marketplace manifest. A plugin
+        # may be listed there for Xkodr without also shipping a Codex manifest.
         if host == "codex":
-            shared_xedoc_only = {
-                name for name, plugin in plugins.items() if "xedoc" in plugin["hosts"]
+            shared_xkodr_only = {
+                name for name, plugin in plugins.items() if "xkodr" in plugin["hosts"]
             }
-            unexpected = actual - expected - shared_xedoc_only
-        elif host != "xedoc":
+            unexpected = actual - expected - shared_xkodr_only
+        elif host != "xkodr":
             unexpected = actual - expected
         else:
             unexpected = set()

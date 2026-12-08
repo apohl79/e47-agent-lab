@@ -15,7 +15,7 @@ leaving the document view.
   while preserving extractable structure and content.
 - Focused threaded comments and notes anchored to selected text, quotes, or
   whole blocks, so side conversations stay attached to their evidence.
-- Per-thread Codex, Claude, or Xedoc inference settings, with conversation history
+- Per-thread Codex, Claude, or Xkodr inference settings, with conversation history
   preserved for each review thread.
 - An explicit Apply/Finish handoff: focused side threads return agreed action
   items to the main agent, which amends the document while the discussion stays
@@ -47,11 +47,11 @@ Read the [example discussion document](assets/discussion-example.md).
 Use it to review a proposal, research report, incident note, Markdown document,
 or another source document that should be converted into Markdown for a local
 human-to-agent discussion. The standalone `inline-discussion` CLI is installed
-by `./install.sh`; the plugin supports Codex, Claude Code, and Xedoc.
+by `./install.sh`; the plugin supports Codex, Claude Code, and Xkodr.
 
-### Xedoc host GUI
+### Xkodr host GUI
 
-The Xedoc manifest contributes an embedded discussion panel and a **Start
+The Xkodr manifest contributes an embedded discussion panel and a **Start
 discussion** action for local `.md` and `.markdown` links in model responses.
 The **▤ Documents** composer button lists project Markdown files,
 including ignored and untracked files, and opens the selected document in a new
@@ -61,21 +61,21 @@ environments, and cache directories are excluded; directory symlinks and file
 symlinks escaping the project are not followed. Trees beyond 1000 total items,
 16 levels, or 256 KiB show an explicit limit message; use a smaller project
 directory in that case. Opening the menu requires only Python, not inference.
-The discuss skill prefers that same panel when an active Xedoc GUI session is
+The discuss skill prefers that same panel when an active Xkodr GUI session is
 available. Thread-agent conversations, direct main-agent conversations, Apply,
 and Finish use the existing session bridges without a skill handoff.
 
-The runtime ships inside the plugin. Xedoc versions supporting `gui.prepare`
+The runtime ships inside the plugin. Xkodr versions supporting `gui.prepare`
 provision its pinned npm dependencies and build the renderer during plugin
 installation and marketplace upgrades, rather than on document open (Node >=20
 and npm required). Older hosts retain first-launch preparation. To prepare a
 checkout or older installation ahead of time, run
-`runtime/bin/xedoc-panel --prepare` from this plugin directory. Panel and
+`runtime/bin/xkodr-panel --prepare` from this plugin directory. Panel and
 standalone launches share dependency and content-based build fingerprints, so
 switching launch modes does not reinstall dependencies or rebuild unchanged
 sources. After editing the runtime in a filesystem marketplace, prepare it
 again and close/reopen the owning GUI session to replace its loaded runtime.
-Xedoc hosts supporting session runtime reuse also warm the renderer when the GUI
+Xkodr hosts supporting session runtime reuse also warm the renderer when the GUI
 session opens. Documents share a Node process but keep independent servers,
 threads, inference settings, file watchers, and Apply/Finish/Pause state. Closing
 a document releases only its server; closing the owning session releases the

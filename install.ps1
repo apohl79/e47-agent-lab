@@ -3,7 +3,7 @@
 param(
     [ValidateSet('install', 'uninstall')]
     [string]$Action = 'install',
-    [switch]$Xedoc,
+    [switch]$Xkodr,
     [switch]$Claude,
     [switch]$Codex,
     [switch]$All,
@@ -13,8 +13,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (@($Xedoc, $Claude, $Codex, $All).Where({ $_ }).Count -gt 1) {
-    throw 'Select only one of -Xedoc, -Claude, -Codex, or -All.'
+if (@($Xkodr, $Claude, $Codex, $All).Where({ $_ }).Count -gt 1) {
+    throw 'Select only one of -Xkodr, -Claude, -Codex, or -All.'
 }
 
 # Do not pick up the WSL bash.exe from System32.
@@ -45,7 +45,7 @@ $installerArguments = @($Action)
 if ($All) { $installerArguments += '--all' }
 elseif ($Claude) { $installerArguments += '--claude' }
 elseif ($Codex) { $installerArguments += '--codex' }
-else { $installerArguments += '--xedoc' }
+else { $installerArguments += '--xkodr' }
 if ($Source) {
     if (Test-Path -LiteralPath $Source -PathType Container) {
         $Source = (Resolve-Path -LiteralPath $Source).Path.Replace('\', '/')

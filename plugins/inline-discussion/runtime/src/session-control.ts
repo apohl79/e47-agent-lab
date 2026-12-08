@@ -2,7 +2,7 @@ import { listAppServerSessions, type AppServerHarness } from './main-session.ts'
 
 const socketPath = process.env.IND_MAIN_SESSION_SOCKET;
 const requestedHarness = process.env.IND_MAIN_SESSION_HARNESS;
-const harness: AppServerHarness = requestedHarness === 'xedoc' ? 'xedoc' : 'codex';
+const harness: AppServerHarness = requestedHarness === 'xkodr' ? 'xkodr' : 'codex';
 
 try {
   const sessions = await listAppServerSessions({ harness, ...(socketPath ? { socketPath } : {}) });

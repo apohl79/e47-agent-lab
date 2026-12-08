@@ -42,7 +42,7 @@ try {
     .update(readFileSync(join(runtime, 'package-lock.json')))
     .digest('hex');
   const installedHash = contents(dependenciesMarker)
-    || contents(join(runtime, 'node_modules/.xedoc-panel-lock'));
+    || contents(join(runtime, 'node_modules/.xkodr-panel-lock'));
   if (installedHash !== dependencyHash) {
     console.error('Inline Discussion: preparing pinned plugin dependencies…');
     run(['ci', '--no-audit', '--no-fund', '--include=dev', '--ignore-scripts']);

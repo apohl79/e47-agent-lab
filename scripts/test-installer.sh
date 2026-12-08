@@ -17,7 +17,7 @@ cat >"$FAKE_HOST" <<'EOF'
 printf '%s %s\n' "$(basename "$0")" "$*" >>"$E47_INSTALLER_TEST_LOG"
 EOF
 chmod +x "$FAKE_HOST"
-ln -s "$FAKE_HOST" "${FAKE_BIN}/xedoc"
+ln -s "$FAKE_HOST" "${FAKE_BIN}/xkodr"
 ln -s "$FAKE_HOST" "${FAKE_BIN}/claude"
 ln -s "$FAKE_HOST" "${FAKE_BIN}/codex"
 
@@ -28,7 +28,7 @@ run_installer() {
         XDG_CACHE_HOME="${TEST_ROOT}/cache" \
         XDG_CONFIG_HOME="${TEST_ROOT}/config" \
         XDG_DATA_HOME="${TEST_ROOT}/data" \
-        XEDOC_HOME="${TEST_ROOT}/xedoc" \
+        XKODR_HOME="${TEST_ROOT}/xkodr" \
         E47_INSTALLER_TEST_LOG="$LOG_FILE" \
         PATH="${FAKE_BIN}:${PATH}" \
         bash "${REPO_ROOT}/install.sh" "$@" --source "$REPO_ROOT" \
@@ -53,14 +53,14 @@ assert_host_not_logged() {
     fi
 }
 
-# Xedoc is the sole implicit target even when all three CLIs are available.
+# Xkodr is the sole implicit target even when all three CLIs are available.
 run_installer
-assert_logged "xedoc plugin add reviewers@e47"
-assert_logged "xedoc plugin add inline-discussion@e47"
-assert_logged "xedoc plugin add project-context-curator@e47"
-assert_logged "xedoc plugin add matrix@e47"
-assert_logged "xedoc plugin remove signal@e47"
-assert_logged "xedoc plugin remove matrix@e47"
+assert_logged "xkodr plugin add reviewers@e47"
+assert_logged "xkodr plugin add inline-discussion@e47"
+assert_logged "xkodr plugin add project-context-curator@e47"
+assert_logged "xkodr plugin add matrix@e47"
+assert_logged "xkodr plugin remove signal@e47"
+assert_logged "xkodr plugin remove matrix@e47"
 assert_host_not_logged claude
 assert_host_not_logged codex
 
@@ -68,13 +68,13 @@ assert_host_not_logged codex
 run_installer --claude
 assert_logged "claude plugin install reviewers@e47"
 assert_logged "claude plugin install auto-compaction@e47"
-assert_host_not_logged xedoc
+assert_host_not_logged xkodr
 assert_host_not_logged codex
 
 run_installer --codex
 assert_logged "codex plugin add reviewers@e47"
 assert_logged "codex plugin add project-context-curator@e47"
-assert_host_not_logged xedoc
+assert_host_not_logged xkodr
 assert_host_not_logged claude
 
 # Exercise the Git Bash branch without requiring symlink privileges.

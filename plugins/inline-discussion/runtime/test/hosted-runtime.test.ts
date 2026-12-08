@@ -9,12 +9,12 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const runtime = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const protocol = 'xedoc.plugin-panel-runtime/v1';
+const protocol = 'xkodr.plugin-panel-runtime/v1';
 
 test('warm hosted runtime isolates document servers and survives instance close, pause, and errors', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ind-warm-'));
-  const child = spawn('python3', [join(runtime, 'bin/xedoc-panel')], {
-    env: { ...process.env, XEDOC_PLUGIN_PANEL_REUSE: 'session' },
+  const child = spawn('python3', [join(runtime, 'bin/xkodr-panel')], {
+    env: { ...process.env, XKODR_PLUGIN_PANEL_REUSE: 'session' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let diagnostics = '';
@@ -33,7 +33,7 @@ test('warm hosted runtime isolates document servers and survives instance close,
     const doc = join(root, `${name}.md`);
     writeFileSync(doc, `# ${name}\n\n${name} paragraph.\n`);
     return {
-      protocol: 'xedoc.plugin-panel/v1', pluginId: 'inline-discussion@fixture',
+      protocol: 'xkodr.plugin-panel/v1', pluginId: 'inline-discussion@fixture',
       panelId: 'discussion', threadId: 'fixture', projectRoot: root,
       target: doc, home: join(root, 'home'), sessionDir: join(root, `session-${name}`),
       sessionSocket: join(root, 'absent.sock'),

@@ -35,7 +35,7 @@ try:
         raise ValueError("Composer request exceeds 256 KiB.")
     request = json.loads(line)
     if not isinstance(request, dict) or (
-        request.get("protocol") != "xedoc.plugin-composer/v1"
+        request.get("protocol") != "xkodr.plugin-composer/v1"
         or request.get("panelId") != "discussion"
         or request.get("buttonId") != "documents"
     ):

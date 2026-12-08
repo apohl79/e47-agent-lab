@@ -1,7 +1,7 @@
 {
   "name": "matrix",
-  "version": "0.13.4",
-  "description": "Connect Xedoc sessions and an always-on host chat to private Matrix rooms through OAuth.",
+  "version": "1.0.0",
+  "description": "Connect Xkodr sessions and an always-on host chat to private Matrix rooms through OAuth.",
   "author": {
     "name": "apohl79"
   },
@@ -10,7 +10,7 @@
   "keywords": [
     "matrix",
     "element",
-    "xedoc",
+    "xkodr",
     "session"
   ],
   "extensions": [
@@ -34,13 +34,13 @@
   ],
   "interface": {
     "displayName": "Matrix (Element)",
-    "shortDescription": "Connect Xedoc sessions to Matrix with OAuth and dual identities.",
-    "longDescription": "Matrix creates one private room for each approved Xedoc root session. OAuth signs in an agent identity for model messages and an Element user identity for Xedoc user messages; Element input remains bidirectional without echoing into its source room, and bridge lifecycle and failures are reported to Xedoc.",
+    "shortDescription": "Connect Xkodr sessions to Matrix with OAuth and dual identities.",
+    "longDescription": "Matrix creates one private room for each approved Xkodr root session. OAuth signs in an agent identity for model messages and an Element user identity for Xkodr user messages; Element input remains bidirectional without echoing into its source room, and bridge lifecycle and failures are reported to Xkodr.",
     "developerName": "apohl79",
     "category": "Productivity",
     "capabilities": [
       "Interactive"
     ],
-    "defaultPrompt": "Connect this Xedoc session to Matrix."
+    "defaultPrompt": "Connect this Xkodr session to Matrix."
   }
 }

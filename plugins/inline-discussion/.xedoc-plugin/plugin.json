@@ -22,7 +22,7 @@
       {
         "id": "discussion",
         "title": "Inline Discussion",
-        "entrypoint": "./runtime/bin/xedoc-panel",
+        "entrypoint": "./runtime/bin/xkodr-panel",
         "interpreter": "python",
         "reuse": "session",
         "composerButtons": [
@@ -31,7 +31,7 @@
             "title": "Documents",
             "icon": "\u25a4",
             "mode": "menu",
-            "entrypoint": "./runtime/bin/xedoc-composer",
+            "entrypoint": "./runtime/bin/xkodr-composer",
             "interpreter": "python"
           }
         ],
@@ -65,5 +65,5 @@
       "Open docs/architecture.md in inline discussion."
     ]
   },
-  "version": "2.11.2"
+  "version": "3.0.0"
 }

@@ -75,7 +75,7 @@ function runStart(
   return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status };
 }
 
-function writeFakeCli(s: ReturnType<typeof scratch>, name: 'claude' | 'codex' | 'xedoc', output: string): string {
+function writeFakeCli(s: ReturnType<typeof scratch>, name: 'claude' | 'codex' | 'xkodr', output: string): string {
   const binDir = join(s.root, 'bin');
   mkdirSync(binDir, { recursive: true });
   const cliPath = join(binDir, name);
@@ -147,7 +147,7 @@ test('launch.sh start rejects --agent gpt', () => {
   const s = scratch();
   const r = runStart(s, ['--agent', 'gpt']);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /--agent must be claude, codex, or xedoc/);
+  assert.match(r.stderr, /--agent must be claude, codex, or xkodr/);
 });
 
 test('launch.sh start forwards the main-session bridge id', () => {
@@ -159,14 +159,14 @@ test('launch.sh start forwards the main-session bridge id', () => {
   try { process.kill(pid); } catch { /* ignore */ }
 });
 
-test('launch.sh start forwards Xedoc as the app-server harness', () => {
+test('launch.sh start forwards Xkodr as the app-server harness', () => {
   const s = scratch();
-  const xedocDir = writeFakeCli(s, 'xedoc', '');
-  const r = runStart(s, ['--agent', 'xedoc', '--main-session-id', 'thread-main'], {
-    PATH: `${xedocDir}:${process.env.PATH ?? ''}`,
+  const xkodrDir = writeFakeCli(s, 'xkodr', '');
+  const r = runStart(s, ['--agent', 'xkodr', '--main-session-id', 'thread-main'], {
+    PATH: `${xkodrDir}:${process.env.PATH ?? ''}`,
   });
   assert.equal(r.status, 0, `start failed: ${r.stderr}`);
-  assert.equal(readFileSync(join(s.sessionDir, 'main-session-harness.txt'), 'utf8'), 'xedoc');
+  assert.equal(readFileSync(join(s.sessionDir, 'main-session-harness.txt'), 'utf8'), 'xkodr');
   const pid = parseInt(readFileSync(join(s.sessionDir, 'server.pid'), 'utf8').trim(), 10);
   try { process.kill(pid); } catch { /* ignore */ }
 });
@@ -369,13 +369,13 @@ test('launch.sh quick -a claude uses the Claude main-agent shortcut', () => {
   assert.match(prompt, /do not invoke any further tools/);
 });
 
-test('launch.sh quick -a xedoc uses the Xedoc app-server-compatible shortcut', () => {
+test('launch.sh quick -a xkodr uses the Xkodr app-server-compatible shortcut', () => {
   const s = scratch();
-  const binDir = writeFakeCli(s, 'xedoc', '{"type":"item.completed","item":{"type":"agent_message","text":"xedoc done"}}');
-  const r = runQuickWithFakeCli(s, ['-a', 'xedoc', s.docPath], binDir);
-  assert.equal(r.status, 0, `xedoc shortcut failed: ${r.stderr}`);
-  assert.match(r.stderr, /Invoking Xedoc agent/);
-  assert.match(r.stdout, /xedoc done/);
+  const binDir = writeFakeCli(s, 'xkodr', '{"type":"item.completed","item":{"type":"agent_message","text":"xkodr done"}}');
+  const r = runQuickWithFakeCli(s, ['-a', 'xkodr', s.docPath], binDir);
+  assert.equal(r.status, 0, `xkodr shortcut failed: ${r.stderr}`);
+  assert.match(r.stderr, /Invoking Xkodr agent/);
+  assert.match(r.stdout, /xkodr done/);
   assert.deepEqual(r.argv.slice(0, 2), ['exec', '--json']);
 });
 
@@ -392,7 +392,7 @@ test('launch.sh quick rejects invalid --agent values', () => {
   const s = scratch();
   const r = spawnSync('bash', [LAUNCHER, '--agent=gpt', s.docPath], { encoding: 'utf8' });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /--agent must be claude, codex, or xedoc/);
+  assert.match(r.stderr, /--agent must be claude, codex, or xkodr/);
 });
 
 test('launch.sh wait returns the apply-1.json path when only that file exists', async (t) => {

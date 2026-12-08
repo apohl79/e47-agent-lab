@@ -11,7 +11,7 @@ detect_host_from_process_tree() {
         case "$name" in
             codex*) echo "codex"; return 0 ;;
             claude*) echo "claude"; return 0 ;;
-            xedoc*) echo "xedoc"; return 0 ;;
+            xkodr*) echo "xkodr"; return 0 ;;
         esac
 
         pid="$(ps -p "$pid" -o ppid= 2>/dev/null | tr -d '[:space:]' || true)"
@@ -56,8 +56,8 @@ detect_host() {
         return 0
     fi
 
-    if path_points_to_host "xedoc" "$0" "${PLUGIN_ROOT:-}" "${PLUGIN_DATA:-}" \
-       "${XEDOC_PLUGIN_ROOT:-}" "${XEDOC_PLUGIN_DATA:-}"; then
+    if path_points_to_host "xkodr" "$0" "${PLUGIN_ROOT:-}" "${PLUGIN_DATA:-}" \
+       "${XKODR_PLUGIN_ROOT:-}" "${XKODR_PLUGIN_DATA:-}"; then
         return 0
     fi
 
@@ -72,9 +72,9 @@ detect_host() {
         return 0
     fi
 
-    if [ -n "${XEDOC_THREAD_ID:-}" ] || [ -n "${XEDOC_SESSION_JSONL:-}" ] ||
-       [ -n "${XEDOC_CI:-}" ]; then
-        echo "xedoc"
+    if [ -n "${XKODR_THREAD_ID:-}" ] || [ -n "${XKODR_SESSION_JSONL:-}" ] ||
+       [ -n "${XKODR_CI:-}" ]; then
+        echo "xkodr"
         return 0
     fi
 
@@ -86,7 +86,7 @@ detect_host() {
     fi
 
     case "${HOST:-}" in
-        codex|claude|xedoc) echo "$HOST"; return 0 ;;
+        codex|claude|xkodr) echo "$HOST"; return 0 ;;
     esac
 
     detect_host_from_process_tree

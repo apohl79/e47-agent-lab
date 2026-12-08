@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install script for the e47 marketplace.
 #
-# One-line Xedoc install:
-#   curl -fsSL https://raw.githubusercontent.com/apohl79/e47-agent-lab/main/install.sh | bash -s -- --xedoc
+# One-line Xkodr install:
+#   curl -fsSL https://raw.githubusercontent.com/apohl79/e47-agent-lab/main/install.sh | bash -s -- --xkodr
 
 set -euo pipefail
 
@@ -13,7 +13,7 @@ STANDALONE_MARKETPLACE_NAMES=("plan-executor" "plan-executor-plugin" "inline-dis
 ALL_MARKETPLACE_NAMES=("$MARKETPLACE_NAME" "${LEGACY_MARKETPLACE_NAMES[@]}" "${STANDALONE_MARKETPLACE_NAMES[@]}")
 CODEX_PLUGIN_CLEANUP_MARKETPLACE_NAMES=("personal" "${ALL_MARKETPLACE_NAMES[@]}")
 CODEX_PERSONAL_PLUGIN_CLEANUP_NAMES=("plan-executor" "inline-discussion" "project-context-curator" "my")
-TARGET_MODE="xedoc"
+TARGET_MODE="xkodr"
 ACTION="install"
 SOURCE_OVERRIDE="${E47_MARKETPLACE_SOURCE:-}"
 WITH_CONTEXT_RUNTIME=false
@@ -24,11 +24,11 @@ CODEX_PLUGIN_REGISTRY=(
     "project-context-curator|Durable repository domain context"
 )
 
-XEDOC_PLUGIN_REGISTRY=(
+XKODR_PLUGIN_REGISTRY=(
     "reviewers|PR finalization and reviewer-team workflows"
     "inline-discussion|Inline-discussion browser UI"
     "project-context-curator|Durable repository domain context"
-    "matrix|Matrix bridge for approved Xedoc sessions"
+    "matrix|Matrix bridge for approved Xkodr sessions"
 )
 
 CLAUDE_PLUGIN_REGISTRY=(
@@ -44,15 +44,15 @@ CLEANUP_PLUGIN_REGISTRY=(
     "auto-compaction|Claude Code auto-compaction gate"
     "inline-discussion|Inline-discussion browser UI"
     "project-context-curator|Durable repository domain context"
-    "signal|Signal bridge for approved Xedoc sessions"
-    "matrix|Matrix bridge for approved Xedoc sessions"
+    "signal|Signal bridge for approved Xkodr sessions"
+    "matrix|Matrix bridge for approved Xkodr sessions"
     "my|Legacy my-coding plugin"
 )
 
 # Standalone CLI tools shipped from tools/. Each entry is
 # "name|relative-launcher-path|description". Installed as symlinks into the
 # user's bin dir (~/bin if it exists, otherwise ~/.local/bin) and removed on
-# uninstall. They are host-agnostic — no Claude/Codex/Xedoc dependency.
+# uninstall. They are host-agnostic — no Claude/Codex/Xkodr dependency.
 CLI_TOOL_REGISTRY=(
     "inline-discussion|tools/inline-discussion/bin/inline-discussion|Standalone inline-discussion server (markdown preview + AI threads + Apply/Finish)"
 )
@@ -76,16 +76,16 @@ error() { printf "Error: %s\n" "$1" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Usage: ./install.sh [install|uninstall] [--all|--claude|--codex|--xedoc] [--source SOURCE] [--with-context-runtime]
+Usage: ./install.sh [install|uninstall] [--all|--claude|--codex|--xkodr] [--source SOURCE] [--with-context-runtime]
 
-Without a target flag, installs into Xedoc only. Claude Code and Codex are
+Without a target flag, installs into Xkodr only. Claude Code and Codex are
 optional and must be selected with a target flag.
 
 Options:
-  --all            Install into Claude Code, Codex, and Xedoc; fail if any CLI is missing.
+  --all            Install into Claude Code, Codex, and Xkodr; fail if any CLI is missing.
   --claude         Install into Claude Code only.
   --codex          Install into Codex only.
-  --xedoc          Install into Xedoc only.
+  --xkodr          Install into Xkodr only.
   --source SOURCE  Marketplace source path or GitHub slug. Defaults to the local
                    checkout when run from this repo, otherwise ${REPO_SLUG}.
   --with-context-runtime
@@ -109,8 +109,8 @@ parse_args() {
             --codex)
                 TARGET_MODE="codex"
                 ;;
-            --xedoc)
-                TARGET_MODE="xedoc"
+            --xkodr)
+                TARGET_MODE="xkodr"
                 ;;
             --source)
                 shift
@@ -144,27 +144,27 @@ require_codex() {
     command_exists codex || error "codex CLI not found. Install Codex first."
 }
 
-require_xedoc() {
-    command_exists xedoc || error "xedoc CLI not found. Install Xedoc first."
+require_xkodr() {
+    command_exists xkodr || error "xkodr CLI not found. Install Xkodr first."
 }
 
 should_install_claude() {
     case "$TARGET_MODE" in
         all|claude) return 0 ;;
-        codex|xedoc) return 1 ;;
+        codex|xkodr) return 1 ;;
     esac
 }
 
 should_install_codex() {
     case "$TARGET_MODE" in
         all|codex) return 0 ;;
-        claude|xedoc) return 1 ;;
+        claude|xkodr) return 1 ;;
     esac
 }
 
-should_install_xedoc() {
+should_install_xkodr() {
     case "$TARGET_MODE" in
-        all|xedoc) return 0 ;;
+        all|xkodr) return 0 ;;
         claude|codex) return 1 ;;
     esac
 }
@@ -249,17 +249,17 @@ clear_codex_plugin_cache() {
     done
 }
 
-clear_xedoc_plugin_cache_for() {
+clear_xkodr_plugin_cache_for() {
     local marketplace_name="$1"
-    local base="$HOME/.xedoc/plugins"
+    local base="$HOME/.xkodr/plugins"
     rm -rf "${base}/cache/${marketplace_name}" 2>/dev/null || true
     rm -rf "${base}/marketplaces/${marketplace_name}" 2>/dev/null || true
 }
 
-clear_xedoc_plugin_cache() {
+clear_xkodr_plugin_cache() {
     local marketplace_name
     for marketplace_name in "${ALL_MARKETPLACE_NAMES[@]}"; do
-        clear_xedoc_plugin_cache_for "$marketplace_name"
+        clear_xkodr_plugin_cache_for "$marketplace_name"
     done
 }
 
@@ -352,21 +352,21 @@ remove_codex_plugins() {
     ok "Codex marketplace clean."
 }
 
-remove_xedoc_plugins() {
-    require_xedoc
+remove_xkodr_plugins() {
+    require_xkodr
 
     matrix_host_chat_service uninstall
-    info "Removing existing Xedoc plugins..."
+    info "Removing existing Xkodr plugins..."
     local entry plugin_name marketplace_name
     for marketplace_name in "${ALL_MARKETPLACE_NAMES[@]}"; do
         for entry in "${CLEANUP_PLUGIN_REGISTRY[@]}"; do
             IFS="|" read -r plugin_name _description <<< "$entry"
-            xedoc plugin remove "${plugin_name}@${marketplace_name}" >/dev/null 2>&1 || true
+            xkodr plugin remove "${plugin_name}@${marketplace_name}" >/dev/null 2>&1 || true
         done
-        xedoc plugin marketplace remove "${marketplace_name}" >/dev/null 2>&1 || true
+        xkodr plugin marketplace remove "${marketplace_name}" >/dev/null 2>&1 || true
     done
-    clear_xedoc_plugin_cache
-    ok "Xedoc marketplace clean."
+    clear_xkodr_plugin_cache
+    ok "Xkodr marketplace clean."
 }
 
 install_claude_plugins() {
@@ -405,28 +405,28 @@ install_codex_plugins() {
     done
 }
 
-install_xedoc_plugins() {
+install_xkodr_plugins() {
     local source="$1"
-    require_xedoc
-    remove_xedoc_plugins
+    require_xkodr
+    remove_xkodr_plugins
 
-    info "Adding Xedoc marketplace '${MARKETPLACE_NAME}' from ${source}..."
-    xedoc plugin marketplace add "$source" >/dev/null
-    ok "Xedoc marketplace added."
+    info "Adding Xkodr marketplace '${MARKETPLACE_NAME}' from ${source}..."
+    xkodr plugin marketplace add "$source" >/dev/null
+    ok "Xkodr marketplace added."
 
     local entry plugin_name
-    for entry in "${XEDOC_PLUGIN_REGISTRY[@]}"; do
+    for entry in "${XKODR_PLUGIN_REGISTRY[@]}"; do
         IFS="|" read -r plugin_name _description <<< "$entry"
-        info "Installing Xedoc plugin ${plugin_name}@${MARKETPLACE_NAME}..."
-        xedoc plugin add "${plugin_name}@${MARKETPLACE_NAME}" >/dev/null
-        ok "Xedoc plugin installed: ${plugin_name}@${MARKETPLACE_NAME}"
+        info "Installing Xkodr plugin ${plugin_name}@${MARKETPLACE_NAME}..."
+        xkodr plugin add "${plugin_name}@${MARKETPLACE_NAME}" >/dev/null
+        ok "Xkodr plugin installed: ${plugin_name}@${MARKETPLACE_NAME}"
     done
     matrix_host_chat_service install
 }
 
 matrix_host_chat_service() {
     local action="$1" version script
-    version="$(xedoc plugin list --json | python3 -c '
+    version="$(xkodr plugin list --json | python3 -c '
 import json, sys
 for plugin in json.load(sys.stdin).get("installed", []):
     if plugin.get("pluginId") == "matrix@e47":
@@ -434,7 +434,7 @@ for plugin in json.load(sys.stdin).get("installed", []):
         break
 ' 2>/dev/null)" || true
     [ -n "$version" ] || return 0
-    script="${XEDOC_HOME:-$HOME/.xedoc}/plugins/cache/e47/matrix/$version/extensions/host_chat_service.py"
+    script="${XKODR_HOME:-$HOME/.xkodr}/plugins/cache/e47/matrix/$version/extensions/host_chat_service.py"
     [ -f "$script" ] || return 0
     if ! python3 "$script" "$action"; then
         warn "Matrix host chat service $action failed; run python3 $script $action manually."
@@ -789,11 +789,11 @@ run_for_selected_targets() {
         ran_plugin_target=true
     fi
 
-    if should_install_xedoc; then
+    if should_install_xkodr; then
         if [ "$action" = "install" ]; then
-            install_xedoc_plugins "$source"
+            install_xkodr_plugins "$source"
         else
-            remove_xedoc_plugins
+            remove_xkodr_plugins
         fi
         ran_plugin_target=true
     fi
@@ -808,7 +808,7 @@ run_for_selected_targets() {
     fi
 
     if [ "$ran_plugin_target" = false ]; then
-        error "none of the Claude Code, Codex, or Xedoc CLIs were found. Install one CLI or pass --claude/--codex/--xedoc explicitly."
+        error "none of the Claude Code, Codex, or Xkodr CLIs were found. Install one CLI or pass --claude/--codex/--xkodr explicitly."
     fi
 }
 
@@ -825,13 +825,13 @@ case "$ACTION:$TARGET_MODE" in
     install:codex)
         ok "Done. Start a new Codex thread to apply changes."
         ;;
-    install:xedoc)
-        ok "Done. Start a new Xedoc thread to apply changes."
+    install:xkodr)
+        ok "Done. Start a new Xkodr thread to apply changes."
         ;;
     install:*)
-        ok "Done. Restart Claude Code or start a new Codex or Xedoc thread to apply changes."
+        ok "Done. Restart Claude Code or start a new Codex or Xkodr thread to apply changes."
         ;;
     uninstall:*)
-        ok "Done. Restart Claude Code or start a new Codex or Xedoc thread to apply changes."
+        ok "Done. Restart Claude Code or start a new Codex or Xkodr thread to apply changes."
         ;;
 esac

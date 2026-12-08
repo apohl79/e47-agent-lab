@@ -17,7 +17,7 @@ import {
   codexAgentFactory,
   discoverAppServerInferenceCatalog,
   sdkAgentFactory,
-  xedocAgentFactory,
+  xkodrAgentFactory,
 } from './agent.ts';
 import { createAppServerSessionBridge, type AppServerHarness, type MainSessionBridge } from './main-session.ts';
 import { logDiagnostic } from './diagnostics.ts';
@@ -2894,7 +2894,7 @@ function isMainModule(metaUrl: string): boolean {
 type AgentMode = 'claude' | AppServerHarness;
 
 export function resolveAgentMode(requestedAgent: string | undefined): AgentMode {
-  return requestedAgent === 'codex' || requestedAgent === 'xedoc' ? requestedAgent : 'claude';
+  return requestedAgent === 'codex' || requestedAgent === 'xkodr' ? requestedAgent : 'claude';
 }
 
 if (isMainModule(import.meta.url)) {
@@ -2907,7 +2907,7 @@ if (isMainModule(import.meta.url)) {
   const staticDir = process.env.IND_STATIC_DIR;
   const agentMode = resolveAgentMode(process.env.IND_AGENT);
   const agentCwd = process.env.IND_AGENT_CWD || process.cwd();
-  const appServerHarness = agentMode === 'codex' || agentMode === 'xedoc' ? agentMode : undefined;
+  const appServerHarness = agentMode === 'codex' || agentMode === 'xkodr' ? agentMode : undefined;
   const inferenceCatalog = appServerHarness
     ? await discoverAppServerInferenceCatalog({ cwd: agentCwd, harness: appServerHarness })
     : undefined;
@@ -2919,7 +2919,7 @@ if (isMainModule(import.meta.url)) {
     mainJsonlPath: mainJsonl,
     mainSessionId: process.env.IND_MAIN_SESSION_ID,
     mainSessionSocket: process.env.IND_MAIN_SESSION_SOCKET,
-    mainSessionHarness: process.env.IND_MAIN_SESSION_HARNESS === 'xedoc' ? 'xedoc' : 'codex',
+    mainSessionHarness: process.env.IND_MAIN_SESSION_HARNESS === 'xkodr' ? 'xkodr' : 'codex',
     sessionDir,
     staticDir,
     projectRoot: process.env.IND_AGENT_CWD,
@@ -2927,8 +2927,8 @@ if (isMainModule(import.meta.url)) {
     initialInferenceSettings: inheritedInferenceSettings,
     agentFactory: agentMode === 'codex'
       ? codexAgentFactory({ cwd: agentCwd })
-      : agentMode === 'xedoc'
-        ? xedocAgentFactory({ cwd: agentCwd })
+      : agentMode === 'xkodr'
+        ? xkodrAgentFactory({ cwd: agentCwd })
       : sdkAgentFactory(),
   });
   const url = `http://127.0.0.1:${port}/`;

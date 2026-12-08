@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('e47 installer ' + [guid]::NewGuid())
 $savedEnvironment = @{}
-foreach ($name in @('HOME', 'PATH', 'XEDOC_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'E47_INSTALLER_TEST_LOG', 'E47_MARKETPLACE_SOURCE')) {
+foreach ($name in @('HOME', 'PATH', 'XKODR_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'E47_INSTALLER_TEST_LOG', 'E47_MARKETPLACE_SOURCE')) {
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 
@@ -17,7 +17,7 @@ try {
     $bin = Join-Path $testRoot 'bin'
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
     $env:HOME = Join-Path $testRoot 'home'
-    $env:XEDOC_HOME = Join-Path $testRoot 'xedoc'
+    $env:XKODR_HOME = Join-Path $testRoot 'xkodr'
     $env:XDG_DATA_HOME = Join-Path $testRoot 'data'
     $env:XDG_CONFIG_HOME = Join-Path $testRoot 'config'
     $env:XDG_CACHE_HOME = Join-Path $testRoot 'cache'
@@ -25,12 +25,12 @@ try {
     $env:E47_MARKETPLACE_SOURCE = $null
     $env:PATH = "$bin;$env:PATH"
     New-Item -ItemType Directory -Path $env:HOME -Force | Out-Null
-    foreach ($hostName in @('xedoc', 'claude', 'codex')) {
+    foreach ($hostName in @('xkodr', 'claude', 'codex')) {
         [IO.File]::WriteAllText((Join-Path $bin $hostName), "#!/usr/bin/env bash`nprintf '%s %s\n' '$hostName' `"`$*`" >>`"`$E47_INSTALLER_TEST_LOG`"`n")
     }
 
     & "$repo/install.ps1" -Source $repo
-    Assert-Logged 'xedoc plugin add matrix@e47'
+    Assert-Logged 'xkodr plugin add matrix@e47'
     if (Select-String -LiteralPath $env:E47_INSTALLER_TEST_LOG -Pattern '^(claude|codex) ' -Quiet) {
         throw 'Default installation selected another host.'
     }
@@ -63,7 +63,7 @@ try {
     Assert-Logged 'codex plugin add reviewers@e47'
 
     # Verify native Bash failures are not reported as successful installations.
-    [IO.File]::WriteAllText((Join-Path $bin 'xedoc'), "#!/usr/bin/env bash`nexit 23`n")
+    [IO.File]::WriteAllText((Join-Path $bin 'xkodr'), "#!/usr/bin/env bash`nexit 23`n")
     $failed = $false
     try { & "$repo/install.ps1" -Source $repo } catch { $failed = $true }
     if (-not $failed) { throw 'Host failure was ignored.' }

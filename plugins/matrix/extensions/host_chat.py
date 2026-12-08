@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Always-on Matrix room for a local Xedoc app-server."""
+"""Always-on Matrix room for a local Xkodr app-server."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ HOST_STATE = CONFIG_ROOT / "host-chat.json"
 COMMANDS = ("/help", "/list", "/sessions", "/attach", "/detach", "/start")
 CONTROL_SOCKET = Path(
     os.environ.get(
-        "XEDOC_APP_SERVER_CONTROL_SOCKET",
-        Path(os.environ.get("XEDOC_HOME", Path.home() / ".xedoc"))
+        "XKODR_APP_SERVER_CONTROL_SOCKET",
+        Path(os.environ.get("XKODR_HOME", Path.home() / ".xkodr"))
         / "app-server-control"
         / "app-server-control.sock",
     )
@@ -156,7 +156,7 @@ def extension_command(client: SessionScriptClient, thread_id: str, action: str) 
         and command.get("name") == "matrix"
         for command in commands
     ):
-        raise ValueError("Matrix is not approved in this session. Approve/setup it in Xedoc first.")
+        raise ValueError("Matrix is not approved in this session. Approve/setup it in Xkodr first.")
     client.request(
         "sessionExtension/command/invoke",
         {
@@ -183,7 +183,7 @@ class HostChat:
         self.active_turn_id: str | None = None
         raw = load_settings()
         if not has_stored_config(raw):
-            raise ValueError("Matrix is not configured. Run /matrix setup in Xedoc.")
+            raise ValueError("Matrix is not configured. Run /matrix setup in Xkodr.")
         config = stored_config(raw)
         self.agent = MatrixClient(raw)
         self.user = MatrixClient(raw, role="user")
@@ -421,7 +421,7 @@ def main() -> int:
         client = connect_app_server()
         if client is None:
             if not idle_reported:
-                print("Matrix host chat idle: Xedoc app-server is not running", file=sys.stderr, flush=True)
+                print("Matrix host chat idle: Xkodr app-server is not running", file=sys.stderr, flush=True)
                 idle_reported = True
             time.sleep(10)
             continue

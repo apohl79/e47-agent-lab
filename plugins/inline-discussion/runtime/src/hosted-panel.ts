@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, type ServerHandle } from './server.js';
-import { parseInferenceModels, xedocAgentFactory } from './agent.ts';
+import { parseInferenceModels, xkodrAgentFactory } from './agent.ts';
 import type { InferenceCatalog, InferenceSettings } from './types.ts';
 
 interface Instance {
@@ -13,7 +13,7 @@ interface Instance {
   title: string;
 }
 
-const protocol = 'xedoc.plugin-panel-runtime/v1';
+const protocol = 'xkodr.plugin-panel-runtime/v1';
 const instances = new Map<string, Instance>();
 const servers = new Set<ServerHandle>();
 const lines = createInterface({ input: process.stdin });
@@ -33,7 +33,7 @@ async function launch(input: Record<string, unknown>, onShutdown?: () => void): 
   for (const key of ['threadId', 'projectRoot', 'target', 'sessionSocket', 'home', 'sessionDir']) {
     if (typeof input[key] !== 'string' || !input[key]) throw new Error(`Missing ${key}`);
   }
-  if (input.protocol !== 'xedoc.plugin-panel/v1' || input.panelId !== 'discussion') {
+  if (input.protocol !== 'xkodr.plugin-panel/v1' || input.panelId !== 'discussion') {
     throw new Error('Unsupported panel protocol');
   }
   const inference = input.inference;
@@ -78,8 +78,8 @@ async function launch(input: Record<string, unknown>, onShutdown?: () => void): 
     throw new Error('Discussion target must be an absolute Markdown file');
   }
   const home = input.home as string;
-  process.env.XEDOC_HOME = home;
-  process.env.XEDOC_APP_SERVER_SOCKET = input.sessionSocket as string;
+  process.env.XKODR_HOME = home;
+  process.env.XKODR_APP_SERVER_SOCKET = input.sessionSocket as string;
   const threadId = input.threadId as string;
   const sessionDir = input.sessionDir as string;
   const projectRoot = input.projectRoot as string;
@@ -110,11 +110,11 @@ async function launch(input: Record<string, unknown>, onShutdown?: () => void): 
     mainJsonlPath,
     mainSessionId: threadId,
     mainSessionSocket: input.sessionSocket as string,
-    mainSessionHarness: 'xedoc',
+    mainSessionHarness: 'xkodr',
     hosted: true,
     inferenceCatalog,
     initialInferenceSettings,
-    agentFactory: xedocAgentFactory({ cwd: projectRoot }),
+    agentFactory: xkodrAgentFactory({ cwd: projectRoot }),
     onShutdown,
   });
   if (stopping) { await server.close(); throw new Error('Runtime is stopping'); }
@@ -129,7 +129,7 @@ async function launch(input: Record<string, unknown>, onShutdown?: () => void): 
   return { server, target: input.target, url, title: basename(docPath) };
 }
 
-if (process.env.XEDOC_PLUGIN_PANEL_REUSE === 'session') {
+if (process.env.XKODR_PLUGIN_PANEL_REUSE === 'session') {
   let scope: unknown[] | undefined;
   console.log(JSON.stringify({ protocol, ready: true }));
   for await (const line of lines) {

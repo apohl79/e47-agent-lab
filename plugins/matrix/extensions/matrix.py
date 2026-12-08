@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bridge one Xedoc root thread to a private Matrix room used from Element.
+"""Bridge one Xkodr root thread to a private Matrix room used from Element.
 
-The Xedoc plugin host invokes this file in one-shot setup/command mode and as
+The Xkodr plugin host invokes this file in one-shot setup/command mode and as
 a persistent session child. Setup stores refreshable OAuth credentials for
-the Matrix agent and user accounts under ``~/.xedoc/extensions/matrix``.
+the Matrix agent and user accounts under ``~/.xkodr/extensions/matrix``.
 """
 
 from __future__ import annotations
@@ -30,25 +30,25 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 try:
     from session_script_sdk import RpcError, SessionScriptClient
 except ModuleNotFoundError:
-    # Keep the extension standalone while reusing the SDK from the Xedoc
-    # checkout. Set XEDOC_SESSION_SCRIPT_SDK when the SDK lives elsewhere.
+    # Keep the extension standalone while reusing the SDK from the Xkodr
+    # checkout. Set XKODR_SESSION_SCRIPT_SDK when the SDK lives elsewhere.
     sdk_path = os.environ.get(
-        "XEDOC_SESSION_SCRIPT_SDK",
+        "XKODR_SESSION_SCRIPT_SDK",
         str(Path.home() / "workspace" / "code" / "codex" / "scripts"),
     )
     sys.path.insert(0, sdk_path)
     from session_script_sdk import RpcError, SessionScriptClient
 
 
-PROTOCOL = "xedoc.script/v1"
-PLUGIN_VERSION = "0.13.4"
+PROTOCOL = "xkodr.script/v1"
+PLUGIN_VERSION = "1.0.0"
 LEGACY_CONFIG_ROOT = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "xedoc"
     / "matrix"
 )
 CONFIG_ROOT = (
-    Path(os.environ.get("XEDOC_HOME", Path.home() / ".xedoc"))
+    Path(os.environ.get("XKODR_HOME", Path.home() / ".xkodr"))
     / "extensions"
     / "matrix"
 )
@@ -145,7 +145,7 @@ def setup_interaction(
                     "title": "Configure Matrix (Element) bridge",
                     "subtitle": (
                         "OAuth login connects an agent account for model messages and "
-                        "your account for Xedoc user messages."
+                        "your account for Xkodr user messages."
                     ),
                     "fields": [
                         {
@@ -203,7 +203,7 @@ def oauth_authorization_interaction(
                     "title": "Authorize Matrix accounts",
                     "subtitle": (
                         "Complete both device-authorisation pages in a browser. "
-                        "No token is shown or pasted into Xedoc."
+                        "No token is shown or pasted into Xkodr."
                     ),
                     "fields": fields,
                     "submit": action("complete", "Complete OAuth login"),
@@ -475,7 +475,7 @@ class MatrixClient:
                 "is_direct": True,
                 "name": display_name if display_name is not None else room_name(title),
                 "preset": "trusted_private_chat",
-                "topic": "Private Xedoc session bridge used from Element.",
+                "topic": "Private Xkodr session bridge used from Element.",
             },
         )
         room_id = result.get("room_id")
@@ -505,7 +505,7 @@ class MatrixClient:
         tone: str | None = None,
         color_file_change_counts: bool = False,
     ) -> str | None:
-        transaction_id = f"xedoc-{os.urandom(12).hex()}"
+        transaction_id = f"xkodr-{os.urandom(12).hex()}"
         result = self.request(
             "PUT",
             (
@@ -964,7 +964,7 @@ def matrix_input_request(
     client_user_message_id: str,
     text: str,
 ) -> tuple[str, dict[str, Any]] | None:
-    """Build the appropriate Xedoc request for one Matrix user message."""
+    """Build the appropriate Xkodr request for one Matrix user message."""
     thread = snapshot.get("thread")
     if not isinstance(thread, dict) or thread.get("canAcceptDirectInput") is not True:
         return None
@@ -996,19 +996,19 @@ def matrix_input_waiting_message(snapshot: dict[str, Any]) -> tuple[str, bool]:
     thread = snapshot.get("thread")
     if not isinstance(thread, dict) or thread.get("canAcceptDirectInput") is not True:
         return (
-            "This Xedoc thread does not permit direct Matrix input, so your "
+            "This Xkodr thread does not permit direct Matrix input, so your "
             "message was not delivered.",
             True,
         )
     status = thread.get("status")
     if isinstance(status, dict) and status.get("type") == "active":
         return (
-            "Your Matrix message is queued until the current Xedoc operation "
+            "Your Matrix message is queued until the current Xkodr operation "
             "can accept input.",
             False,
         )
     return (
-        "Your Matrix message is queued while Xedoc refreshes its session state.",
+        "Your Matrix message is queued while Xkodr refreshes its session state.",
         False,
     )
 
@@ -1322,7 +1322,7 @@ def prompt_option_labels(question: dict[str, Any]) -> list[str]:
 
 def prompt_message(prompt: dict[str, Any]) -> str:
     questions = prompt_questions(prompt)
-    lines = ["Xedoc needs your answer:"]
+    lines = ["Xkodr needs your answer:"]
     all_choices = bool(questions)
     for index, question in enumerate(questions, 1):
         text = question.get("question")
@@ -1589,12 +1589,12 @@ def approval_prompt_message(prompt: dict[str, Any]) -> str:
     method = request.get("method") if isinstance(request, dict) else None
     params = request.get("params") if isinstance(request, dict) else {}
     if not isinstance(params, dict):
-        return "Xedoc approval details are unavailable."
+        return "Xkodr approval details are unavailable."
     if method == "item/extensionInteraction/request":
         surface = params.get("surface")
         if not isinstance(surface, dict):
-            return "Xedoc approval details are unavailable."
-        lines = [f"Xedoc approval needed: {surface.get('title') or 'Confirmation'}"]
+            return "Xkodr approval details are unavailable."
+        lines = [f"Xkodr approval needed: {surface.get('title') or 'Confirmation'}"]
         surface_type = surface.get("type")
         body = surface.get("body")
         if isinstance(body, str) and body:
@@ -1671,8 +1671,8 @@ def approval_prompt_message(prompt: dict[str, Any]) -> str:
     if not isinstance(decisions, list) and method == "item/fileChange/requestApproval":
         decisions = ["accept", "acceptForSession", "decline", "cancel"]
     lines = [
-        f"Xedoc approval needed: {str(prompt.get('kind') or 'approval')}",
-        str(params.get("reason") or "Review this approval in Xedoc."),
+        f"Xkodr approval needed: {str(prompt.get('kind') or 'approval')}",
+        str(params.get("reason") or "Review this approval in Xkodr."),
     ]
     choice_entries = approval_choice_entries(prompt)
     if choice_entries:
@@ -1682,7 +1682,7 @@ def approval_prompt_message(prompt: dict[str, Any]) -> str:
             for index, (label, _, _) in enumerate(choice_entries, 1)
         )
     else:
-        lines.append("Reply with the JSON approval response shown in Xedoc.")
+        lines.append("Reply with the JSON approval response shown in Xkodr.")
     return "\n".join(lines)
 
 
@@ -2099,8 +2099,8 @@ def run_one_shot() -> int:
 
 
 def run_persistent() -> int:
-    thread_id = os.environ["XEDOC_SESSION_SCRIPT_THREAD_ID"]
-    script_id = os.environ["XEDOC_SESSION_SCRIPT_ID"]
+    thread_id = os.environ["XKODR_SESSION_SCRIPT_THREAD_ID"]
+    script_id = os.environ["XKODR_SESSION_SCRIPT_ID"]
     client = SessionScriptClient.from_host_child()
     inbound: queue.Queue[str] = queue.Queue()
     host_messages: queue.Queue[tuple[str, str]] = queue.Queue()
@@ -2349,7 +2349,7 @@ def run_persistent() -> int:
         receiver.start()
         agent_matrix.send_text(
             room_id,
-            "Matrix bridge connected. Send a message here from Element to talk to Xedoc.",
+            "Matrix bridge connected. Send a message here from Element to talk to Xkodr.",
         )
         pending: deque[tuple[str, str]] = deque()
         deferred_inbound: deque[str] = deque()
@@ -2418,12 +2418,12 @@ def run_persistent() -> int:
                         )
                     except RpcError:
                         agent_matrix.send_text(
-                            room_id, "Xedoc could not accept that answer."
+                            room_id, "Xkodr could not accept that answer."
                         )
                         post_host_message(
                             registration_id,
                             "warning",
-                            "Xedoc could not accept the Matrix prompt answer.",
+                            "Xkodr could not accept the Matrix prompt answer.",
                         )
                         continue
                     if accepted:
@@ -2446,14 +2446,14 @@ def run_persistent() -> int:
                     latest = client.read(registered["registrationId"])
                 except RpcError:
                     report_input_status(
-                        "Your Matrix message is queued while the Xedoc bridge "
+                        "Your Matrix message is queued while the Xkodr bridge "
                         "reconnects."
                     )
                     continue
                 snapshot = latest.get("snapshot")
                 if not isinstance(snapshot, dict):
                     report_input_status(
-                        "Your Matrix message is queued while Xedoc refreshes "
+                        "Your Matrix message is queued while Xkodr refreshes "
                         "its session state."
                     )
                     continue
@@ -2473,12 +2473,12 @@ def run_persistent() -> int:
                         )
                     except RpcError:
                         agent_matrix.send_text(
-                            room_id, "Xedoc could not accept that answer."
+                            room_id, "Xkodr could not accept that answer."
                         )
                         post_host_message(
                             registration_id,
                             "warning",
-                            "Xedoc could not accept the Matrix prompt answer.",
+                            "Xkodr could not accept the Matrix prompt answer.",
                         )
                         continue
                     if prompt_result is not None:
@@ -2500,8 +2500,8 @@ def run_persistent() -> int:
                         agent_matrix.send_text(
                             room_id,
                             (
-                                "More than one Xedoc prompt is active. "
-                                "Resolve one in Xedoc, then reply here."
+                                "More than one Xkodr prompt is active. "
+                                "Resolve one in Xkodr, then reply here."
                             ),
                         )
                     elif is_recent_approval_reply(message):
@@ -2509,7 +2509,7 @@ def run_persistent() -> int:
                             room_id,
                             (
                                 "That numbered approval was already resolved "
-                                "in Xedoc, so it was not sent as a new message."
+                                "in Xkodr, so it was not sent as a new message."
                             ),
                         )
                     else:
@@ -2521,14 +2521,14 @@ def run_persistent() -> int:
                     latest = client.read(registered["registrationId"])
                 except RpcError:
                     report_input_status(
-                        "Your Matrix message is queued while the Xedoc bridge "
+                        "Your Matrix message is queued while the Xkodr bridge "
                         "reconnects."
                     )
                     continue
                 snapshot = latest.get("snapshot")
                 if not isinstance(snapshot, dict):
                     report_input_status(
-                        "Your Matrix message is queued while Xedoc refreshes "
+                        "Your Matrix message is queued while Xkodr refreshes "
                         "its session state."
                     )
                     continue
@@ -2548,7 +2548,7 @@ def run_persistent() -> int:
                     client.request(method, params)
                 except RpcError:
                     report_input_status(
-                        "Xedoc could not accept your Matrix message yet. "
+                        "Xkodr could not accept your Matrix message yet. "
                         "It will retry."
                     )
                     continue
@@ -2571,8 +2571,8 @@ def run_persistent() -> int:
 
 
 def main() -> int:
-    if os.environ.get("XEDOC_SESSION_SCRIPT_ID") and os.environ.get(
-        "XEDOC_SESSION_SCRIPT_THREAD_ID"
+    if os.environ.get("XKODR_SESSION_SCRIPT_ID") and os.environ.get(
+        "XKODR_SESSION_SCRIPT_THREAD_ID"
     ):
         return run_persistent()
     return run_one_shot()

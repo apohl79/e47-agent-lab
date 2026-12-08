@@ -11,18 +11,18 @@ import {
   listAppServerSessions,
 } from '../src/main-session.ts';
 
-test('appServerSocketPath isolates Xedoc from Codex environment variables', () => {
+test('appServerSocketPath isolates Xkodr from Codex environment variables', () => {
   assert.equal(
-    appServerSocketPath('xedoc', { XEDOC_HOME: '/tmp/xedoc-home', CODEX_APP_SERVER_SOCKET: '/tmp/codex.sock' }, '/tmp/home'),
-    '/tmp/xedoc-home/app-server-control/app-server-control.sock',
+    appServerSocketPath('xkodr', { XKODR_HOME: '/tmp/xkodr-home', CODEX_APP_SERVER_SOCKET: '/tmp/codex.sock' }, '/tmp/home'),
+    '/tmp/xkodr-home/app-server-control/app-server-control.sock',
   );
   assert.equal(
-    appServerSocketPath('xedoc', { XEDOC_APP_SERVER_SOCKET: '/tmp/xedoc.sock' }, '/tmp/home'),
-    '/tmp/xedoc.sock',
+    appServerSocketPath('xkodr', { XKODR_APP_SERVER_SOCKET: '/tmp/xkodr.sock' }, '/tmp/home'),
+    '/tmp/xkodr.sock',
   );
   assert.equal(
-    appServerSocketPath('xedoc', {}, '/tmp/home'),
-    '/tmp/home/.xedoc/app-server-control/app-server-control.sock',
+    appServerSocketPath('xkodr', {}, '/tmp/home'),
+    '/tmp/home/.xkodr/app-server-control/app-server-control.sock',
   );
 });
 

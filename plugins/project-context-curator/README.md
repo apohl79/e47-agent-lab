@@ -78,11 +78,11 @@ new multi-store layouts or PR publication.
 Install directly through your host's plugin manager; `install.sh` is optional.
 Add the E47 marketplace once, then install Project Context Curator:
 
-### Xedoc
+### Xkodr
 
 ```bash
-xedoc plugin marketplace add apohl79/e47-agent-lab
-xedoc plugin add project-context-curator@e47
+xkodr plugin marketplace add apohl79/e47-agent-lab
+xkodr plugin add project-context-curator@e47
 ```
 
 ### Codex
@@ -145,14 +145,14 @@ preserves their source and scope, and provides a review path when that
 knowledge becomes stale. Its explicit enrollment and private-scope boundaries
 avoid turning a convenience index into an unreviewed data-sharing mechanism.
 
-## Xedoc and Codex compatibility
+## Xkodr and Codex compatibility
 
-Xedoc supports the `context.thread` extension, which inserts the curator's
+Xkodr supports the `context.thread` extension, which inserts the curator's
 durable-knowledge guidance as a fixed context block for each active thread.
 Codex does not support that manifest field, so its SessionStart hook provides
 the complete retrieval and capture policy. Codex and Claude Code register a
 UserPromptSubmit hook that reinforces the essentials every fourth top-level
-user turn. Xedoc selects a SessionStart-only hook file alongside its persistent
+user turn. Xkodr selects a SessionStart-only hook file alongside its persistent
 thread context and does not register the periodic reminder.
 
 ## Knowledge graph
@@ -170,6 +170,6 @@ graph search, relationship filters, and node details.
 
 Use the curator when a repository needs persistent terminology, architecture
 decisions, component ownership, or cross-project context. It also fits context
-hygiene reviews and graph exploration. The plugin supports Xedoc, Codex, and
+hygiene reviews and graph exploration. The plugin supports Xkodr, Codex, and
 Claude Code; after installation, invoke the relevant
 `project-context-curator:*` skill.

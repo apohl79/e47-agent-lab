@@ -25,18 +25,18 @@ npm run build
 # Quick mode with a bootstrapped Claude agent driving the skill:
 ./bin/inline-discussion -a claude ../../../README.md
 
-# Quick mode with a bootstrapped Xedoc agent driving the skill:
-./bin/inline-discussion -a xedoc ../../../README.md
+# Quick mode with a bootstrapped Xkodr agent driving the skill:
+./bin/inline-discussion -a xkodr ../../../README.md
 ```
 
 `node bin/prepare-runtime.mjs` installs the pinned dependencies and builds all
-runtime entrypoints ahead of use. Xedoc invokes this through `gui.prepare` at
+runtime entrypoints ahead of use. Xkodr invokes this through `gui.prepare` at
 plugin installation and marketplace update time. Both launchers reuse its
 readiness fingerprints; a normal document open performs no npm install or build.
 Older hosts and locally edited runtimes retain an on-demand preparation fallback.
 
-The Xedoc panel opts into `reuse: "session"`. Supporting hosts prewarm one Node
-process per owning GUI session and exchange `xedoc.plugin-panel-runtime/v1`
+The Xkodr panel opts into `reuse: "session"`. Supporting hosts prewarm one Node
+process per owning GUI session and exchange `xkodr.plugin-panel-runtime/v1`
 JSON lines on its retained stdin/stdout. Each document gets its own HTTP server
 and session directory. Closing, pausing, or finishing one document does not close
 its siblings. Session close, logout, or plugin disable releases the warm process.
@@ -47,15 +47,15 @@ an already warm process keeps its loaded code.
 ## CLI
 
 ```
-inline-discussion [-a [codex|claude|xedoc]|--agent[=codex|claude|xedoc]] <doc>
+inline-discussion [-a [codex|claude|xkodr]|--agent[=codex|claude|xkodr]] <doc>
 inline-discussion start --doc <path> [--main-jsonl <path>] [--main-session-id <id>] \
                         [--main-session-socket <path>] --session-dir <path> \
-                        [--agent claude|codex|xedoc] [--cwd <path>] [--hold]
-inline-discussion sessions [--harness codex|xedoc] [--socket <path>]
+                        [--agent claude|codex|xkodr] [--cwd <path>] [--hold]
+inline-discussion sessions [--harness codex|xkodr] [--socket <path>]
 inline-discussion wait  --session-dir <path> [--idle-exit-seconds <seconds>]
 ```
 
-### Quick shortcut `inline-discussion [-a [codex|claude|xedoc]|--agent[=codex|claude|xedoc]] <doc>`
+### Quick shortcut `inline-discussion [-a [codex|claude|xkodr]|--agent[=codex|claude|xkodr]] <doc>`
 
 - Equivalent to `start --doc <doc> --session-dir <TMPDIR>/inline-discussion/<slug>
   --agent codex --cwd "$PWD" --hold`.
@@ -70,10 +70,10 @@ inline-discussion wait  --session-dir <path> [--idle-exit-seconds <seconds>]
 - Pass `-a claude <doc>` or `--agent=claude <doc>` to use Claude Code via
   `claude -p /inline-discussion:discuss <abs_doc>` instead. Pass
   `-a codex <doc>` or `--agent=codex <doc>` to select Codex explicitly, or
-  `-a xedoc <doc>` / `--agent=xedoc <doc>` to select Xedoc.
+  `-a xkodr <doc>` / `--agent=xkodr <doc>` to select Xkodr.
 - The selected host CLI and the `inline-discussion` plugin must be installed.
   In legacy mode, Finish returns and the host agent exits alongside the
-  browser session. In Codex or Xedoc app-server handoff mode, Finish sends the
+  browser session. In Codex or Xkodr app-server handoff mode, Finish sends the
   result back into the running main session instead.
 
 ### `start` / `wait`
@@ -81,29 +81,29 @@ inline-discussion wait  --session-dir <path> [--idle-exit-seconds <seconds>]
 - `start` boots the server detached, prints the URL on stdout, writes
   `url.txt` and `server.pid` into `--session-dir`, and exits. With `--hold`
   it stays in the foreground until the server exits (used by the plugin
-  skill on Codex or Xedoc).
+  skill on Codex or Xkodr).
 - `wait` blocks until the session dir contains either `result.json`
   (Finish) or `apply-N.json` (Apply) and prints that path on stdout.
   `--idle-exit-seconds` exits 124 without stopping the server when no signal
-  has arrived yet; Codex and Xedoc use this heartbeat mode to avoid host
+  has arrived yet; Codex and Xkodr use this heartbeat mode to avoid host
   command timeouts while keeping the browser session open indefinitely.
 - `--main-jsonl` is optional. When omitted (or pointing at a non-existent
   file), the main-agent transcript preamble is empty and the browser hides
   Apply.
 - `--main-session-id` enables app-server handoff mode. Apply and Finish send
-  prompts into that running Codex or Xedoc session through the generic local
+  prompts into that running Codex or Xkodr session through the generic local
   app-server protocol; `--main-session-socket` overrides that harness's
   default control socket path.
-- `sessions --harness codex|xedoc` lists the running sessions exposed by the
+- `sessions --harness codex|xkodr` lists the running sessions exposed by the
   selected local app-server; `--socket` overrides the selected harness's
   default control socket path.
-- Xedoc host detection and app-server lookup use only `XEDOC_*` variables:
-  `XEDOC_THREAD_ID`, `XEDOC_SESSION_JSONL`, `XEDOC_HOME`, and
-  `XEDOC_APP_SERVER_SOCKET`. Xedoc app-server children receive
-  `HARNESS=xedoc`, `XEDOC_INLINE_DISCUSSION_CHILD=1`, and
-  `XEDOC_DISABLE_MODEL_ROUTER=1` so their explicit thread inference settings
+- Xkodr host detection and app-server lookup use only `XKODR_*` variables:
+  `XKODR_THREAD_ID`, `XKODR_SESSION_JSONL`, `XKODR_HOME`, and
+  `XKODR_APP_SERVER_SOCKET`. Xkodr app-server children receive
+  `HARNESS=xkodr`, `XKODR_INLINE_DISCUSSION_CHILD=1`, and
+  `XKODR_DISABLE_MODEL_ROUTER=1` so their explicit thread inference settings
   do not wait for a router approval.
-- Codex and Xedoc thread inference are explicit. A host-launched discussion initializes
+- Codex and Xkodr thread inference are explicit. A host-launched discussion initializes
   its page defaults from the latest main-session model and reasoning effort,
   resolving the provider from the selected app-server model catalog; standalone
   CLI use initializes them from the app-server defaults. The combined
@@ -121,7 +121,7 @@ inline-discussion wait  --session-dir <path> [--idle-exit-seconds <seconds>]
   browser: that exact call may mutate external state, without granting local
   repository, discussion-document, or project-context write access.
 - New-thread composers default to a focused thread-agent discussion. When a
-  live Codex or Xedoc main-session bridge is available, their recipient picker
+  live Codex or Xkodr main-session bridge is available, their recipient picker
   also offers **Main agent**, which opens an anchored thread whose messages go
   to the current main session and whose replies stream back into the card.
   Replies while the main turn is running steer that turn, and Interrupt stops it.
@@ -193,7 +193,7 @@ The user can deny the call, allow it once, approve that MCP tool for the running
 discussion server, or approve it permanently for the current project. Session
 and project grants apply to the tool name, not just the displayed arguments.
 
-Codex and Xedoc use their app-server MCP approval elicitations. Claude MCP is disabled
+Codex and Xkodr use their app-server MCP approval elicitations. Claude MCP is disabled
 unless `IND_MCP_URL` is set; the connected server's tools are then available for
 approval. `IND_MCP_TOOLS` can optionally restrict exposure to a comma-separated
 set. `IND_MCP_READONLY_TOOLS` remains a backwards-compatible alias. For the

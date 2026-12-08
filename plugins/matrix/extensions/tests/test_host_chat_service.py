@@ -8,11 +8,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import host_chat_service
 
 
-def test_service_preserves_custom_xedoc_home(
+def test_service_preserves_custom_xkodr_home(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("XEDOC_HOME", str(tmp_path / "custom home"))
-    monkeypatch.setattr(host_chat_service, "XEDOC", "/usr/local/bin/xedoc")
+    monkeypatch.setenv("XKODR_HOME", str(tmp_path / "custom home"))
+    monkeypatch.setattr(host_chat_service, "XKODR", "/usr/local/bin/xkodr")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(sys, "platform", "darwin")
     calls = []
@@ -20,19 +20,19 @@ def test_service_preserves_custom_xedoc_home(
 
     host_chat_service.main("install")
 
-    target = tmp_path / "Library/LaunchAgents/io.xedoc.matrix-host-chat.plist"
+    target = tmp_path / "Library/LaunchAgents/io.xkodr.matrix-host-chat.plist"
     with target.open("rb") as handle:
         config = plistlib.load(handle)
-    assert config["EnvironmentVariables"]["XEDOC_HOME"] == str(tmp_path / "custom home")
+    assert config["EnvironmentVariables"]["XKODR_HOME"] == str(tmp_path / "custom home")
     assert config["StandardErrorPath"].startswith(str(tmp_path / "custom home"))
     assert calls[-1][:2] == ("launchctl", "bootstrap")
 
 
-def test_systemd_service_preserves_custom_xedoc_home(
+def test_systemd_service_preserves_custom_xkodr_home(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("XEDOC_HOME", str(tmp_path / "custom home"))
-    monkeypatch.setattr(host_chat_service, "XEDOC", "/usr/local/bin/xedoc")
+    monkeypatch.setenv("XKODR_HOME", str(tmp_path / "custom home"))
+    monkeypatch.setattr(host_chat_service, "XKODR", "/usr/local/bin/xkodr")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(host_chat_service.shutil, "which", lambda command: "/bin/systemctl")
@@ -40,5 +40,5 @@ def test_systemd_service_preserves_custom_xedoc_home(
 
     host_chat_service.main("install")
 
-    unit = (tmp_path / ".config/systemd/user/io.xedoc.matrix-host-chat.service").read_text()
-    assert f'Environment="XEDOC_HOME={tmp_path / "custom home"}"' in unit
+    unit = (tmp_path / ".config/systemd/user/io.xkodr.matrix-host-chat.service").read_text()
+    assert f'Environment="XKODR_HOME={tmp_path / "custom home"}"' in unit

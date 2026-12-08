@@ -36,7 +36,7 @@ export interface AppServerSessionListOptions {
   harness?: AppServerHarness;
 }
 
-export type AppServerHarness = 'codex' | 'xedoc';
+export type AppServerHarness = 'codex' | 'xkodr';
 
 export function createAppServerSessionBridge(options: AppServerSessionBridgeOptions): MainSessionBridge {
   return new AppServerSessionBridge(options);

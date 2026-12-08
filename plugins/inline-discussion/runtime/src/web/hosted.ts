@@ -1,4 +1,4 @@
-const requestedBase = new URLSearchParams(window.location.search).get('xedocBase')
+const requestedBase = new URLSearchParams(window.location.search).get('xkodrBase')
   ?? new URL(document.baseURI).pathname;
 const base = /^\/plugin-ui\/[a-zA-Z0-9_-]+\/$/.test(requestedBase) ? requestedBase : '/';
 

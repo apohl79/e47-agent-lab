@@ -12,15 +12,15 @@ import subprocess
 import sys
 
 
-LABEL = "io.xedoc.matrix-host-chat"
+LABEL = "io.xkodr.matrix-host-chat"
 SCRIPT = Path(__file__).with_name("host_chat.py").resolve()
-XEDOC = shutil.which("xedoc")
+XKODR = shutil.which("xkodr")
 
 
 def service_environment() -> dict[str, str]:
-    environment = {"XEDOC_BIN": XEDOC or ""}
-    if os.environ.get("XEDOC_HOME"):
-        environment["XEDOC_HOME"] = os.environ["XEDOC_HOME"]
+    environment = {"XKODR_BIN": XKODR or ""}
+    if os.environ.get("XKODR_HOME"):
+        environment["XKODR_HOME"] = os.environ["XKODR_HOME"]
     return environment
 
 
@@ -29,8 +29,8 @@ def run(*arguments: str) -> None:
 
 
 def main(action: str) -> None:
-    if action == "install" and XEDOC is None:
-        raise RuntimeError("Xedoc CLI is not installed")
+    if action == "install" and XKODR is None:
+        raise RuntimeError("Xkodr CLI is not installed")
     if sys.platform == "darwin":
         target = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
         domain = f"gui/{os.getuid()}"
@@ -39,7 +39,7 @@ def main(action: str) -> None:
             target.unlink()
         if action == "install":
             target.parent.mkdir(parents=True, exist_ok=True)
-            log = Path(os.environ.get("XEDOC_HOME", Path.home() / ".xedoc")) / "extensions/matrix/host-chat.log"
+            log = Path(os.environ.get("XKODR_HOME", Path.home() / ".xkodr")) / "extensions/matrix/host-chat.log"
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with target.open("wb") as output:
                 plistlib.dump(
@@ -66,7 +66,7 @@ def main(action: str) -> None:
                 for key, value in service_environment().items()
             )
             target.write_text(
-                "[Unit]\nDescription=Xedoc Matrix host chat\n"
+                "[Unit]\nDescription=Xkodr Matrix host chat\n"
                 "[Service]\n"
                 f"{environment}"
                 f"ExecStart={sys.executable} {SCRIPT}\nRestart=always\nRestartSec=10\n"

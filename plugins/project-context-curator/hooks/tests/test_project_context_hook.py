@@ -35,8 +35,8 @@ def run_hook_process(
         "PLUGIN_DATA",
         "CLAUDE_PLUGIN_ROOT",
         "CLAUDE_PLUGIN_DATA",
-        "XEDOC_PLUGIN_ROOT",
-        "XEDOC_PLUGIN_DATA",
+        "XKODR_PLUGIN_ROOT",
+        "XKODR_PLUGIN_DATA",
     ):
         process_env.pop(name, None)
     process_env.update(env or {})
@@ -321,11 +321,11 @@ def test_session_start_detects_known_checkout_without_writes_or_sync(
     assert not (repo / "docs/context").exists()
 
 
-def test_session_start_omits_admission_gate_for_xedoc_manifest_context(
+def test_session_start_omits_admission_gate_for_xkodr_manifest_context(
     tmp_path: Path,
 ) -> None:
     env = {
-        "PLUGIN_ROOT": str(tmp_path / ".xedoc/plugins/cache/e47/project-context-curator"),
+        "PLUGIN_ROOT": str(tmp_path / ".xkodr/plugins/cache/e47/project-context-curator"),
         "PROJECT_CONTEXT_CURATOR_CONFIG_DIR": str(tmp_path / "config"),
         "PROJECT_CONTEXT_CURATOR_CACHE_DIR": str(tmp_path / "cache"),
         "PROJECT_CONTEXT_CURATOR_DATA_DIR": str(tmp_path / "data"),
@@ -440,12 +440,12 @@ def test_user_prompt_submit_reminder_runs_for_codex_and_claude_only(
         in claude_output["hookSpecificOutput"]["additionalContext"]
     )
 
-    xedoc_env = {
-        "PLUGIN_ROOT": str(tmp_path / ".xedoc/plugins/cache/e47/project-context-curator"),
+    xkodr_env = {
+        "PLUGIN_ROOT": str(tmp_path / ".xkodr/plugins/cache/e47/project-context-curator"),
         "PROJECT_CONTEXT_CURATOR_CACHE_DIR": str(tmp_path / "cache"),
         "PROJECT_CONTEXT_CURATOR_REMINDER_TURNS": "1",
     }
-    assert run_hook_process("user-prompt-submit", payload, xedoc_env).stdout == ""
+    assert run_hook_process("user-prompt-submit", payload, xkodr_env).stdout == ""
 
 
 def test_session_start_uses_configured_local_storage_runtime(
@@ -980,7 +980,7 @@ def test_plugin_entrypoints_gate_on_disabled_environment() -> None:
     codex_manifest = json.loads(
         (PLUGIN_ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8")
     )
-    xedoc_manifest = json.loads(
+    xkodr_manifest = json.loads(
         (PLUGIN_ROOT / ".xedoc-plugin/plugin.json").read_text(encoding="utf-8")
     )
     claude_manifest = json.loads(
@@ -989,21 +989,21 @@ def test_plugin_entrypoints_gate_on_disabled_environment() -> None:
     default_hooks = json.loads(
         (PLUGIN_ROOT / "hooks/hooks.json").read_text(encoding="utf-8")
     )
-    xedoc_hooks = json.loads(
-        (PLUGIN_ROOT / "hooks/xedoc-hooks.json").read_text(encoding="utf-8")
+    xkodr_hooks = json.loads(
+        (PLUGIN_ROOT / "hooks/xkodr-hooks.json").read_text(encoding="utf-8")
     )
 
     assert "context" not in codex_manifest
     assert "hooks" not in codex_manifest
     assert "hooks" not in claude_manifest
-    assert xedoc_manifest["hooks"] == "./hooks/xedoc-hooks.json"
+    assert xkodr_manifest["hooks"] == "./hooks/xkodr-hooks.json"
     assert set(default_hooks["hooks"]) == {"SessionStart", "UserPromptSubmit"}
-    assert set(xedoc_hooks["hooks"]) == {"SessionStart"}
+    assert set(xkodr_hooks["hooks"]) == {"SessionStart"}
     assert (
-        xedoc_manifest["context"]["thread"][0]["condition_shell"],
+        xkodr_manifest["context"]["thread"][0]["condition_shell"],
         default_hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"],
         default_hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
-        xedoc_hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+        xkodr_hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"],
     ) == (
         PLUGIN_CONTEXT_CONDITION_SHELL,
         'sh -c \'test "${PROJECT_CONTEXT_CURATOR_DISABLED:-0}" = "1" || exec python3 "${CLAUDE_PLUGIN_ROOT:-.}/hooks/project-context-hook.py" session-start\'',

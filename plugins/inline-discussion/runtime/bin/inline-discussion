@@ -120,9 +120,9 @@ usage() {
   cat >&2 <<'EOF'
 Usage:
   inline-discussion tasks init|read|update REGISTER [COMMAND.json|-]
-  inline-discussion [-a [codex|claude|xedoc]|--agent[=codex|claude|xedoc]] <doc>        # quick: launch a discussion on <doc>, hold until Finish
-  inline-discussion start --doc <path> [--main-jsonl <path>] [--main-session-id <id>] [--main-session-socket <path>] --session-dir <path> [--agent claude|codex|xedoc] [--cwd <path>] [--hold]
-  inline-discussion sessions [--harness codex|xedoc] [--socket <path>]
+  inline-discussion [-a [codex|claude|xkodr]|--agent[=codex|claude|xkodr]] <doc>        # quick: launch a discussion on <doc>, hold until Finish
+  inline-discussion start --doc <path> [--main-jsonl <path>] [--main-session-id <id>] [--main-session-socket <path>] --session-dir <path> [--agent claude|codex|xkodr] [--cwd <path>] [--hold]
+  inline-discussion sessions [--harness codex|xkodr] [--socket <path>]
   inline-discussion wait  --session-dir <path> [--idle-exit-seconds <seconds>]
   inline-discussion watch --session-dir <path> --codex-thread-id <id> --doc <path> [--cwd <path>]
 
@@ -131,20 +131,20 @@ Usage:
              --agent codex --cwd "$PWD" --hold
          No main-session JSONL is passed — the agent runs with an empty
          main-transcript preamble, appropriate when the CLI is invoked
-         outside a host (Codex/Claude Code/Xedoc) session.
+         outside a host (Codex/Claude Code/Xkodr) session.
 
   -a, --agent  Bootstrap a main-agent session and let the inline-discussion
                plugin's /inline-discussion:discuss skill drive the launcher
                from inside that session. Defaults to Codex for backwards
                compatibility; pass `-a claude` or `--agent=claude` to use
-               Claude Code, or `-a xedoc` / `--agent=xedoc` to use Xedoc.
+               Claude Code, or `-a xkodr` / `--agent=xkodr` to use Xkodr.
                Requires the selected host CLI and the
                inline-discussion plugin installed.
   start  Boot the server detached, print the URL on stdout, exit 0.
          Writes url.txt and server.pid into --session-dir.
          With --hold, print the URL and keep the launcher alive until the server exits.
          With --main-session-id, Apply and Finish hand control back through the
-         running Codex- or Xedoc-compatible app-server session instead of the active host turn.
+         running Codex- or Xkodr-compatible app-server session instead of the active host turn.
   wait   Block until Apply, Pause, or Finish writes a signal file. Exits 0 and prints
          the signal file path. With --idle-exit-seconds, exits 124 if no
          signal has arrived yet and the server is still alive.
@@ -233,8 +233,8 @@ run_codex_agent_shortcut() {
   run_app_server_agent_shortcut codex Codex "$1"
 }
 
-run_xedoc_agent_shortcut() {
-  run_app_server_agent_shortcut xedoc Xedoc "$1"
+run_xkodr_agent_shortcut() {
+  run_app_server_agent_shortcut xkodr Xkodr "$1"
 }
 
 run_claude_agent_shortcut() {
@@ -282,14 +282,14 @@ do_start() {
   if [[ -n "$main_jsonl" ]]; then
     [[ -f "$main_jsonl" ]] || { echo "main-jsonl missing at $main_jsonl" >&2; exit 3; }
   fi
-  [[ "$agent" == "claude" || "$agent" == "codex" || "$agent" == "xedoc" ]] || { echo "--agent must be claude, codex, or xedoc" >&2; exit 2; }
+  [[ "$agent" == "claude" || "$agent" == "codex" || "$agent" == "xkodr" ]] || { echo "--agent must be claude, codex, or xkodr" >&2; exit 2; }
   [[ -d "$agent_cwd" ]] || { echo "--cwd directory missing at $agent_cwd" >&2; exit 2; }
   local real_agent_cwd
   real_agent_cwd="$(cd "$agent_cwd" && pwd -P)"
 
   node -v | awk -F. '{gsub(/[^0-9]/, "", $1); exit ($1+0 >= 20) ? 0 : 1}' \
     || { echo "Node >= 20 required (got $(node -v))" >&2; exit 5; }
-  if [[ "$agent" == "codex" || "$agent" == "xedoc" ]]; then
+  if [[ "$agent" == "codex" || "$agent" == "xkodr" ]]; then
     command -v "$agent" >/dev/null 2>&1 \
       || { echo "$agent CLI required for --agent $agent" >&2; exit 5; }
   fi
@@ -331,7 +331,7 @@ do_start() {
   else
     unset IND_MAIN_SESSION_SOCKET
   fi
-  if [[ "$agent" == "codex" || "$agent" == "xedoc" ]]; then
+  if [[ "$agent" == "codex" || "$agent" == "xkodr" ]]; then
     export IND_MAIN_SESSION_HARNESS="$agent"
   else
     unset IND_MAIN_SESSION_HARNESS
@@ -402,7 +402,7 @@ do_sessions() {
     esac
   done
 
-  [[ "$harness" == "codex" || "$harness" == "xedoc" ]] || { echo "--harness must be codex or xedoc" >&2; exit 2; }
+  [[ "$harness" == "codex" || "$harness" == "xkodr" ]] || { echo "--harness must be codex or xkodr" >&2; exit 2; }
   command -v node >/dev/null 2>&1 || { echo "node required" >&2; exit 5; }
   ensure_runtime_build
   local session_control_js="${IND_SESSION_CONTROL_JS:-$SERVER_DIR/dist/session-control.js}"
@@ -604,17 +604,17 @@ do_quick() {
       -a|--agent)
         main_agent="codex"
         shift
-        if [[ $# -gt 0 && ( "$1" == "codex" || "$1" == "claude" || "$1" == "xedoc" ) ]]; then
+        if [[ $# -gt 0 && ( "$1" == "codex" || "$1" == "claude" || "$1" == "xkodr" ) ]]; then
           main_agent="$1"
           shift
         fi
         ;;
-      --agent=codex|--agent=claude|--agent=xedoc)
+      --agent=codex|--agent=claude|--agent=xkodr)
         main_agent="${1#--agent=}"
         shift
         ;;
       --agent=*)
-        echo "--agent must be claude, codex, or xedoc" >&2
+        echo "--agent must be claude, codex, or xkodr" >&2
         exit 2
         ;;
       --)
@@ -652,7 +652,7 @@ do_quick() {
     case "$main_agent" in
       claude) run_claude_agent_shortcut "$abs_doc" ;;
       codex) run_codex_agent_shortcut "$abs_doc" ;;
-      xedoc) run_xedoc_agent_shortcut "$abs_doc" ;;
+      xkodr) run_xkodr_agent_shortcut "$abs_doc" ;;
     esac
     exit $?
   fi

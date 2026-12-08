@@ -1,6 +1,6 @@
 {
   "name": "reviewers",
-  "description": "Incremental implementation review, PR finalization, reviewer-team, and Slack review-request workflows for Xedoc, Claude Code, and Codex.",
+  "description": "Incremental implementation review, PR finalization, reviewer-team, and Slack review-request workflows for Xkodr, Claude Code, and Codex.",
   "author": {
     "name": "apohl79"
   },
@@ -33,5 +33,5 @@
       "Run the reviewers team on this change."
     ]
   },
-  "version": "0.11.0"
+  "version": "1.0.0"
 }

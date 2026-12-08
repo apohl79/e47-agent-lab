@@ -8,12 +8,12 @@ but replaces both external services:
 
 It therefore exercises the actual app-server child transport, prompt lease,
 TUI prompt, Matrix sync loop, and model continuation without touching a real
-Xedoc home, Matrix account, or model endpoint.
+Xkodr home, Matrix account, or model endpoint.
 
-Run it against an already-built Xedoc binary:
+Run it against an already-built Xkodr binary:
 
-    XEDOC_MATRIX_E2E_BIN=/path/to/xedoc \
-    XEDOC_MATRIX_E2E_MODELS=/path/to/models.json \
+    XKODR_MATRIX_E2E_BIN=/path/to/xkodr \
+    XKODR_MATRIX_E2E_MODELS=/path/to/models.json \
     pytest -q plugins/matrix/extensions/tests/test_matrix_tmux_e2e.py
 """
 
@@ -683,22 +683,22 @@ def tmux_session(name: str, command: str, environment: dict[str, str]) -> Any:
 
 
 def test_matrix_reply_completes_real_tui_request_user_input() -> None:
-    binary_value = os.environ.get("XEDOC_MATRIX_E2E_BIN")
-    models_value = os.environ.get("XEDOC_MATRIX_E2E_MODELS")
+    binary_value = os.environ.get("XKODR_MATRIX_E2E_BIN")
+    models_value = os.environ.get("XKODR_MATRIX_E2E_MODELS")
     if not binary_value or not models_value:
         pytest.skip(
-            "set XEDOC_MATRIX_E2E_BIN and XEDOC_MATRIX_E2E_MODELS to run real TUI E2E"
+            "set XKODR_MATRIX_E2E_BIN and XKODR_MATRIX_E2E_MODELS to run real TUI E2E"
         )
     binary = Path(binary_value).resolve()
     models = Path(models_value).resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
-        pytest.fail(f"XEDOC_MATRIX_E2E_BIN is not executable: {binary}")
+        pytest.fail(f"XKODR_MATRIX_E2E_BIN is not executable: {binary}")
     if not models.is_file():
-        pytest.fail(f"XEDOC_MATRIX_E2E_MODELS is missing: {models}")
+        pytest.fail(f"XKODR_MATRIX_E2E_MODELS is missing: {models}")
     if shutil.which("tmux") is None or shutil.which("openssl") is None:
         pytest.skip("tmux and openssl are required for this isolated E2E")
 
-    with tempfile.TemporaryDirectory(prefix="xedoc-matrix-e2e-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="xkodr-matrix-e2e-") as temporary:
         root = Path(temporary)
         home = root / "home"
         test_bin = home / "test-bin"
@@ -714,7 +714,7 @@ def test_matrix_reply_completes_real_tui_request_user_input() -> None:
         port = free_tcp_port()
         endpoint = f"ws://127.0.0.1:{port}"
         environment = {
-            "XEDOC_HOME": str(home),
+            "XKODR_HOME": str(home),
             "SSL_CERT_FILE": str(certificate),
             "OPENAI_API_KEY": "matrix-e2e-key",
             "PATH": f"{test_bin}:{os.environ['PATH']}",
@@ -747,7 +747,7 @@ def test_matrix_reply_completes_real_tui_request_user_input() -> None:
                             press(tui_name, "Down")
                             press(tui_name, "Enter")
                         wait_for(
-                            "Xedoc welcome screen",
+                            "Xkodr welcome screen",
                             lambda: "To get started, describe a task"
                             in pane_text(tui_name),
                         )
@@ -836,7 +836,7 @@ def test_matrix_reply_completes_real_tui_request_user_input() -> None:
                     assert turn.get("id") == "matrix-e2e-request", turn
                     assert isinstance(turn.get("result", {}).get("turn"), dict), turn
                     wait_for(
-                        "real Xedoc question screen",
+                        "real Xkodr question screen",
                         lambda: "Which option do you choose?" in pane_text(tui_name),
                     )
                     wait_for(

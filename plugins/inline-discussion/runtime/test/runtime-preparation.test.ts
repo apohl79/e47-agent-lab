@@ -12,7 +12,7 @@ const outputs = ['server.js', 'hosted-panel.js', 'session-control.js', 'task-con
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'ind-prepare-'));
   for (const directory of ['bin', 'src', 'fake-bin']) mkdirSync(join(root, directory));
-  for (const name of ['prepare-runtime.mjs', 'inline-discussion', 'xedoc-panel']) {
+  for (const name of ['prepare-runtime.mjs', 'inline-discussion', 'xkodr-panel']) {
     copyFileSync(join(runtime, 'bin', name), join(root, 'bin', name));
   }
   for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.web.json']) {
@@ -48,11 +48,11 @@ if (process.argv[2] === 'ci') {
 test('panel and standalone reuse the same pinned dependencies and renderer', () => {
   const f = fixture();
   try {
-    assert.equal(f.run('python3', ['bin/xedoc-panel', '--prepare']).status, 0);
+    assert.equal(f.run('python3', ['bin/xkodr-panel', '--prepare']).status, 0);
     const standalone = f.run('bash', ['bin/inline-discussion', 'tasks']);
     assert.equal(standalone.status, 0, standalone.stderr);
     assert.match(standalone.stdout, /prepared runtime/);
-    const panel = f.run('python3', ['bin/xedoc-panel']);
+    const panel = f.run('python3', ['bin/xkodr-panel']);
     assert.equal(panel.status, 0, panel.stderr);
     assert.match(panel.stdout, /prepared runtime/);
     assert.deepEqual(f.calls(), ['ci', 'run']);

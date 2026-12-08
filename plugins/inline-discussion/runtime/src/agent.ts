@@ -39,7 +39,7 @@ export interface ToolApprovalDecision {
 
 const THREAD_CONCLUSION_REQUEST = 'Conclude this thread now. Follow the mandatory thread role and output contract.';
 const PROJECT_CONTEXT_CURATOR_DISABLED_ENV = 'PROJECT_CONTEXT_CURATOR_DISABLED';
-const XEDOC_DISABLE_MODEL_ROUTER_ENV = 'XEDOC_DISABLE_MODEL_ROUTER';
+const XKODR_DISABLE_MODEL_ROUTER_ENV = 'XKODR_DISABLE_MODEL_ROUTER';
 
 export function discussionAgentEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...env, [PROJECT_CONTEXT_CURATOR_DISABLED_ENV]: '1' };
@@ -51,11 +51,11 @@ export function appServerDiscussionAgentEnvironment(
 ): NodeJS.ProcessEnv {
   const childEnvironment = discussionAgentEnvironment(env);
   delete childEnvironment.CODEX_INLINE_DISCUSSION_CHILD;
-  delete childEnvironment.XEDOC_INLINE_DISCUSSION_CHILD;
+  delete childEnvironment.XKODR_INLINE_DISCUSSION_CHILD;
   return {
     ...childEnvironment,
     HARNESS: harness,
-    ...(harness === 'xedoc' ? { [XEDOC_DISABLE_MODEL_ROUTER_ENV]: '1' } : {}),
+    ...(harness === 'xkodr' ? { [XKODR_DISABLE_MODEL_ROUTER_ENV]: '1' } : {}),
     [`${harness.toUpperCase()}_INLINE_DISCUSSION_CHILD`]: '1',
   };
 }
@@ -135,7 +135,7 @@ export interface CodexAgentFactoryConfig {
   harness?: AppServerHarness;
 }
 
-export type AppServerHarness = 'codex' | 'xedoc';
+export type AppServerHarness = 'codex' | 'xkodr';
 
 export function codexAgentFactory(config: CodexAgentFactoryConfig = {}): AgentFactory {
   const harness = config.harness ?? 'codex';
@@ -182,8 +182,8 @@ export function codexAgentFactory(config: CodexAgentFactoryConfig = {}): AgentFa
   };
 }
 
-export function xedocAgentFactory(config: CodexAgentFactoryConfig = {}): AgentFactory {
-  return codexAgentFactory({ ...config, harness: 'xedoc' });
+export function xkodrAgentFactory(config: CodexAgentFactoryConfig = {}): AgentFactory {
+  return codexAgentFactory({ ...config, harness: 'xkodr' });
 }
 
 function buildCodexDeveloperInstructions(systemPreamble: string): string {
@@ -998,10 +998,10 @@ export async function discoverCodexInferenceCatalog(
   return discoverAppServerInferenceCatalog(config);
 }
 
-export async function discoverXedocInferenceCatalog(
+export async function discoverXkodrInferenceCatalog(
   config: CodexAgentFactoryConfig = {},
 ): Promise<InferenceCatalog> {
-  return discoverAppServerInferenceCatalog({ ...config, harness: 'xedoc' });
+  return discoverAppServerInferenceCatalog({ ...config, harness: 'xkodr' });
 }
 
 type CodexMessagePhase = 'commentary' | 'final_answer' | null;

@@ -12,7 +12,7 @@ The argument is the absolute path to one `apply-N.json` signal file. Handle exac
 In legacy mode, Apply is owned by the active main-agent turn. Keep the
 `inline-discussion start --hold` command and the
 `inline-discussion wait --idle-exit-seconds 60` heartbeat loop in that same
-turn, then handle the signal directly. In Codex or Xedoc app-server handoff
+turn, then handle the signal directly. In Codex or Xkodr app-server handoff
 mode, the discussion server has already kept the launcher alive in `screen`
 and sent this prompt into the current main session; handle only the supplied
 signal and return when it is complete. In both modes, do not start a watcher,

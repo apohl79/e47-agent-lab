@@ -45,7 +45,7 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def valid_values(**overrides: str) -> dict[str, str]:
     values = {
         "homeserver": "https://matrix.example.org",
-        "agent-user-id": "@xedoc:example.org",
+        "agent-user-id": "@xkodr:example.org",
         "access-token": "secret-token",
         "target-user-id": "@andreas:example.org",
     }
@@ -80,7 +80,7 @@ def test_setup_form_collects_homeserver_for_oauth_login() -> None:
         extension_request("extension.setup.open", {}),
         {
             "homeserver": "https://matrix.example.org",
-            "agentUserId": "@xedoc:example.org",
+            "agentUserId": "@xkodr:example.org",
             "accessToken": "saved",
             "targetUserId": "@andreas:example.org",
         },
@@ -450,7 +450,7 @@ def test_normalize_config_preserves_saved_token_and_rejects_unsafe_values() -> N
         )
     with pytest.raises(ValueError, match="different"):
         matrix.normalize_config(
-            valid_values(**{"target-user-id": "@xedoc:example.org"})
+            valid_values(**{"target-user-id": "@xkodr:example.org"})
         )
 
 
@@ -513,7 +513,7 @@ class TransientThenSuccessOpener:
                 {},
                 io.BytesIO(b'{"error":"Unable to introspect the access token"}'),
             )
-        return FakeResponse({"user_id": "@xedoc:example.org"})
+        return FakeResponse({"user_id": "@xkodr:example.org"})
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
@@ -527,7 +527,7 @@ def test_matrix_client_retries_transient_introspection_failures(
         matrix.normalize_config(valid_values()), opener=opener
     )
 
-    assert client.whoami() == "@xedoc:example.org"
+    assert client.whoami() == "@xkodr:example.org"
     assert opener.calls == 3
 
 
@@ -677,7 +677,7 @@ def test_matrix_client_uses_bearer_header_and_json_body(
         "is_direct": True,
         "name": "leda: A session",
         "preset": "trusted_private_chat",
-        "topic": "Private Xedoc session bridge used from Element.",
+        "topic": "Private Xkodr session bridge used from Element.",
     }
 
 
@@ -956,7 +956,7 @@ def test_ensure_room_reuses_private_thread_mapping_across_restart(
         "title": "Session",
         "displayName": matrix.room_name("Session"),
         "homeserver": "https://matrix.example.org",
-        "agentUserId": "@xedoc:example.org",
+        "agentUserId": "@xkodr:example.org",
         "targetUserId": "@andreas:example.org",
     }
 
@@ -1088,15 +1088,15 @@ def test_inbound_messages_accepts_only_target_text_and_ignores_edits() -> None:
     assert matrix.inbound_messages(events, "@andreas:example.org") == ["continue"]
 
 
-def test_inbound_messages_ignores_xedoc_messages_sent_with_the_user_account() -> None:
+def test_inbound_messages_ignores_xkodr_messages_sent_with_the_user_account() -> None:
     event = {
-        "event_id": "$from-xedoc",
+        "event_id": "$from-xkodr",
         "type": "m.room.message",
         "sender": "@andreas:example.org",
         "content": {"msgtype": "m.text", "body": "do not loop"},
     }
 
-    ignored = {"$from-xedoc"}
+    ignored = {"$from-xkodr"}
     assert matrix.inbound_messages([event], "@andreas:example.org", ignored) == []
     assert ignored == set()
 
@@ -1165,7 +1165,7 @@ def test_matrix_input_request_waits_for_nonsteerable_active_turn() -> None:
         is None
     )
     assert matrix.matrix_input_waiting_message(snapshot) == (
-        "Your Matrix message is queued until the current Xedoc operation can "
+        "Your Matrix message is queued until the current Xkodr operation can "
         "accept input.",
         False,
     )
@@ -1186,7 +1186,7 @@ def test_matrix_input_request_rejects_threads_without_direct_input() -> None:
         is None
     )
     assert matrix.matrix_input_waiting_message(snapshot) == (
-        "This Xedoc thread does not permit direct Matrix input, so your "
+        "This Xkodr thread does not permit direct Matrix input, so your "
         "message was not delivered.",
         True,
     )
@@ -1216,7 +1216,7 @@ def test_receiver_waits_for_user_send_to_register_its_echo_event() -> None:
                                 "timeline": {
                                     "events": [
                                         {
-                                            "event_id": "$from-xedoc",
+                                            "event_id": "$from-xkodr",
                                             "type": "m.room.message",
                                             "sender": "@andreas:example.org",
                                             "content": {
@@ -1253,7 +1253,7 @@ def test_receiver_waits_for_user_send_to_register_its_echo_event() -> None:
     receiver.start()
     assert synced.wait(1)
     assert inbound.empty()
-    sent_event_ids.add("$from-xedoc")
+    sent_event_ids.add("$from-xkodr")
     sent_event_ids_lock.release()
     stop.set()
     receiver.join(1)
@@ -1262,10 +1262,10 @@ def test_receiver_waits_for_user_send_to_register_its_echo_event() -> None:
     assert not receiver.is_alive()
 
 
-def test_native_user_message_text_mirrors_xedoc_input_without_matrix_echo() -> None:
+def test_native_user_message_text_mirrors_xkodr_input_without_matrix_echo() -> None:
     native_message = {
         "type": "userMessage",
-        "clientId": "xedoc-tui-1",
+        "clientId": "xkodr-tui-1",
         "content": [
             {"type": "text", "text": "Summarize recent commits"},
             {"type": "text", "text": " and show the diff"},
@@ -1792,7 +1792,7 @@ def test_repository_registers_matrix_and_removes_signal() -> None:
     )
     names = {entry["name"] for entry in marketplace["plugins"]}
 
-    assert versions["plugins"]["matrix"]["hosts"] == ["xedoc"]
+    assert versions["plugins"]["matrix"]["hosts"] == ["xkodr"]
     assert matrix.PLUGIN_VERSION == versions["plugins"]["matrix"]["version"]
     assert "signal" not in versions["plugins"]
     assert "matrix" in names

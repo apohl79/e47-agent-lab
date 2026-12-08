@@ -8,17 +8,17 @@ import sys
 unavailable = False
 try:
     if len(sys.argv) != 2:
-        raise ValueError("Usage: xedoc-panel-open <markdown-path>")
-    thread_id = os.environ.get("XEDOC_THREAD_ID")
+        raise ValueError("Usage: xkodr-panel-open <markdown-path>")
+    thread_id = os.environ.get("XKODR_THREAD_ID")
     if not thread_id:
         unavailable = True
-        raise ValueError("No current Xedoc thread")
+        raise ValueError("No current Xkodr thread")
     if not hasattr(socket, "AF_UNIX"):
         unavailable = True
-        raise ValueError("This platform does not support the Xedoc local panel socket")
-    home = Path(os.environ.get("XEDOC_HOME", Path.home() / ".xedoc"))
+        raise ValueError("This platform does not support the Xkodr local panel socket")
+    home = Path(os.environ.get("XKODR_HOME", Path.home() / ".xkodr"))
     request = {
-        "protocol": "xedoc.plugin-panel/v1",
+        "protocol": "xkodr.plugin-panel/v1",
         "threadId": thread_id,
         "pluginId": "inline-discussion@e47",
         "panelId": "discussion",
