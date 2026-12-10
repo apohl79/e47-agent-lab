@@ -1,4 +1,4 @@
-"""Real TUI regression test for Matrix request_user_input responses.
+"""Process lifecycle and real TUI regression tests for the Matrix bridge.
 
 This test deliberately uses the installed Matrix bridge as a session child,
 but replaces both external services:
@@ -85,13 +85,6 @@ def pane_text(session: str) -> str:
     if result.returncode:
         return f"<tmux pane unavailable: {result.stderr.strip()}>"
     return result.stdout
-
-
-def read_test_log(path: Path) -> str:
-    if not path.exists():
-        return "<not started>"
-    contents = path.read_text(errors="replace")
-    return contents[-20_000:]
 
 
 def visible_pane_text(session: str) -> str:
@@ -588,6 +581,89 @@ def tcp_port_is_open(port: int) -> bool:
         return False
 
 
+@pytest.mark.parametrize("shutdown", ["eof", "kill", "before_connect"])
+def test_matrix_bridge_disconnect_lifecycle(tmp_path: Path, shutdown: str) -> None:
+    certificate, private_key = generate_certificate(tmp_path)
+    matrix = FakeMatrix(certificate, private_key)
+    config_root = tmp_path / "extensions" / "matrix"
+    config_root.mkdir(parents=True)
+    (config_root / "config.json").write_text(
+        json.dumps(
+            {
+                "homeserver": matrix.homeserver,
+                "agentUserId": "@agent:mock",
+                "accessToken": "agent-token",
+                "refreshToken": "agent-refresh",
+                "clientId": "agent-client",
+                "targetUserId": "@user:mock",
+                "targetAccessToken": "user-token",
+                "targetRefreshToken": "user-refresh",
+                "targetClientId": "user-client",
+                "oauthTokenEndpoint": f"{matrix.homeserver}/token",
+            }
+        )
+    )
+    matrix.start()
+    try:
+        with subprocess.Popen(
+            [sys.executable, str(EXTENSIONS_ROOT / "matrix.py")],
+            env={
+                **os.environ,
+                "XKODR_HOME": str(tmp_path),
+                "SSL_CERT_FILE": str(certificate),
+                "XKODR_SESSION_SCRIPT_ID": "matrix:matrix",
+                "XKODR_SESSION_SCRIPT_THREAD_ID": "disconnect-test",
+            },
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as child:
+            try:
+                assert child.stdin is not None
+                child.stdin.write(json.dumps({"id": 1, "result": {}}) + "\n")
+                if shutdown != "before_connect":
+                    child.stdin.write(
+                        json.dumps(
+                            {
+                                "id": 2,
+                                "result": {
+                                    "registrationId": "disconnect-registration",
+                                    "snapshot": {
+                                        "session": {"title": "Disconnect test"},
+                                        "pendingPrompts": [],
+                                    },
+                                },
+                            }
+                        ) + "\n"
+                    )
+                    child.stdin.flush()
+                    wait_for(
+                        "bridge connection",
+                        lambda: matrix.has_sent("Matrix bridge connected."),
+                    )
+                if shutdown == "kill":
+                    child.kill()
+                else:
+                    child.stdin.close()
+                child.wait(timeout=10)
+                if shutdown == "before_connect":
+                    assert matrix.sent_bodies == []
+                else:
+                    wait_for(
+                        "bridge disconnection",
+                        lambda: matrix.has_sent("Matrix bridge disconnected."),
+                    )
+                    assert len(matrix.sent_bodies) == 2, matrix.sent_bodies
+                    assert matrix.sent_bodies[-1] == "Matrix bridge disconnected."
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=10)
+    finally:
+        matrix.close()
+
+
 def write_test_home(
     home: Path,
     *,
@@ -602,11 +678,10 @@ def write_test_home(
     manifest["extensions"][0]["entrypoint"] = "./extensions/matrix-e2e-wrapper.sh"
     manifest_path.write_text(json.dumps(manifest, separators=(",", ":")))
     wrapper = plugin_root / "extensions" / "matrix-e2e-wrapper.sh"
+    # exec preserves the host-managed PID; tee children would hide force-kills.
     wrapper.write_text(
         "#!/bin/sh\n"
-        f"tee {shlex.quote(str(home / 'matrix-child-stdin.jsonl'))} | "
-        f'{shlex.quote(sys.executable)} "$(dirname "$0")/matrix.py" | '
-        f"tee {shlex.quote(str(home / 'matrix-child-stdout.jsonl'))}\n"
+        f'exec {shlex.quote(sys.executable)} "$(dirname "$0")/matrix.py"\n'
     )
     wrapper.chmod(0o700)
     extension_state = home / "extensions" / "matrix"
@@ -863,15 +938,44 @@ def test_matrix_reply_completes_real_tui_request_user_input() -> None:
                         "model continuation did not receive the Option B tool result: "
                         f"{responses.requests!r}"
                     )
+                    for action, connected_count, disconnected_count in (
+                        ("restart", 2, 1),
+                        ("off", 2, 2),
+                        ("off", 2, 2),
+                        ("on", 3, 2),
+                        ("off", 3, 3),
+                    ):
+                        result = app_server_request(
+                            endpoint,
+                            "sessionExtension/command/invoke",
+                            {
+                                "threadId": thread_id,
+                                "extensionId": "matrix:matrix",
+                                "command": "matrix",
+                                "arguments": [action],
+                            },
+                        )
+                        assert result == {
+                            "id": "matrix-e2e-request",
+                            "result": {},
+                        }, result
+                        wait_for(
+                            f"Matrix lifecycle messages after {action}",
+                            lambda: (
+                                sum(
+                                    body.startswith("Matrix bridge connected.")
+                                    for body in matrix.sent_bodies
+                                ) == connected_count
+                                and matrix.sent_bodies.count(
+                                    "Matrix bridge disconnected."
+                                ) == disconnected_count
+                            ),
+                        )
         except WaitTimeout as error:
             pytest.fail(
                 f"{error}\n\nTUI pane:\n{failure_details or pane_text(tui_name)}\n\n"
                 f"Matrix agent messages:\n{matrix.sent_bodies!r}\n\n"
                 f"Matrix event log:\n{chr(10).join(matrix.event_log)}\n\n"
-                "Matrix child stdin:\n"
-                f"{read_test_log(home / 'matrix-child-stdin.jsonl')}\n\n"
-                "Matrix child stdout:\n"
-                f"{read_test_log(home / 'matrix-child-stdout.jsonl')}\n\n"
                 f"Responses request count: {len(responses.requests)}\n"
                 f"Responses saw Option B: {responses.saw_option_b_answer()}"
             )

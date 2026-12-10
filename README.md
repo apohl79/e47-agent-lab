@@ -10,7 +10,7 @@ Plugin marketplace for Codex, Claude Code, and Xkodr.
 | [Auto Compaction](plugins/auto-compaction/README.md) | `0.1.0` | Claude Code auto-compaction gate with setup skill and checkpoint hooks. | Claude Code |
 | [Inline Discussion](plugins/inline-discussion/README.md) | `3.0.0` | Keep document editing, focused AI side threads, and main-agent updates in one view. | Xkodr, Codex, Claude Code |
 | [Project Context Curator](plugins/project-context-curator/README.md) | `7.0.0` | Portable project and domain knowledge in main or dedicated Git stores. | Xkodr, Codex, Claude Code |
-| [Matrix](plugins/matrix/README.md) | `1.0.0` | Connect Xkodr sessions and an always-on host chat to private Matrix rooms. | Xkodr |
+| [Matrix](plugins/matrix/README.md) | `1.0.2` | Connect Xkodr sessions and an always-on host chat to private Matrix rooms. | Xkodr |
 
 ## Install
 

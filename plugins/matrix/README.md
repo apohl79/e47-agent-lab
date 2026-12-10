@@ -27,6 +27,10 @@ The bridge persists each root-session-to-room binding, so resuming a session
 after a machine reboot uses the same Matrix room. When the session is renamed,
 the room name follows it.
 
+The session room receives a message when its bridge connects or disconnects,
+including when it is disabled or restarted. Disconnect delivery is best-effort:
+it requires the machine and Matrix homeserver to remain reachable.
+
 Setup uses Matrix OAuth device authorization. Run `/matrix setup`, enter the
 homeserver URL, then complete the two browser approvals shown by Xkodr:
 

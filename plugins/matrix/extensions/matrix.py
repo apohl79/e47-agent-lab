@@ -19,6 +19,7 @@ import queue
 import re
 import select
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -41,7 +42,7 @@ except ModuleNotFoundError:
 
 
 PROTOCOL = "xkodr.script/v1"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "1.0.2"
 LEGACY_CONFIG_ROOT = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "xedoc"
@@ -2098,6 +2099,23 @@ def run_one_shot() -> int:
     raise RuntimeError(f"unsupported extension method: {method}")
 
 
+def watch_disconnect() -> int:
+    room_id = sys.stdin.readline().strip()
+    if room_id:
+        client = MatrixClient(stored_config(load_settings()))
+        client.send_text(
+            room_id,
+            "Matrix bridge connected. Send a message here from Element to talk to Xkodr.",
+        )
+        try:
+            print("ready", flush=True)
+            sys.stdin.read()
+        finally:
+            client = MatrixClient(stored_config(load_settings()))
+            client.send_text(room_id, "Matrix bridge disconnected.")
+    return 0
+
+
 def run_persistent() -> int:
     thread_id = os.environ["XKODR_SESSION_SCRIPT_THREAD_ID"]
     script_id = os.environ["XKODR_SESSION_SCRIPT_ID"]
@@ -2105,6 +2123,7 @@ def run_persistent() -> int:
     inbound: queue.Queue[str] = queue.Queue()
     host_messages: queue.Queue[tuple[str, str]] = queue.Queue()
     stop = threading.Event()
+    disconnect_notifier: subprocess.Popen[bytes] | None = None
     room_id: str | None = None
     pending_prompts: dict[str, dict[str, Any]] = {}
     recently_closed_approval: tuple[float, int] | None = None
@@ -2347,10 +2366,21 @@ def run_persistent() -> int:
             daemon=True,
         )
         receiver.start()
-        agent_matrix.send_text(
-            room_id,
-            "Matrix bridge connected. Send a message here from Element to talk to Xkodr.",
+        # Xkodr force-kills session children. A separate process observes pipe
+        # EOF even when this bridge cannot execute its finally block.
+        disconnect_notifier = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--watch-disconnect"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
         )
+        assert disconnect_notifier.stdin is not None
+        assert disconnect_notifier.stdout is not None
+        disconnect_notifier.stdin.write(f"{room_id}\n".encode())
+        disconnect_notifier.stdin.flush()
+        if disconnect_notifier.stdout.readline() != b"ready\n":
+            raise MatrixError("Matrix connection notification failed")
+        disconnect_notifier.stdout.close()
         pending: deque[tuple[str, str]] = deque()
         deferred_inbound: deque[str] = deque()
         last_input_status: str | None = None
@@ -2568,9 +2598,18 @@ def run_persistent() -> int:
     finally:
         stop.set()
         client.close()
+        if disconnect_notifier is not None:
+            assert disconnect_notifier.stdin is not None
+            disconnect_notifier.stdin.close()
+            try:
+                disconnect_notifier.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--watch-disconnect"]:
+        return watch_disconnect()
     if os.environ.get("XKODR_SESSION_SCRIPT_ID") and os.environ.get(
         "XKODR_SESSION_SCRIPT_THREAD_ID"
     ):

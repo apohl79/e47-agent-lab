@@ -461,6 +461,25 @@ def test_stored_config_requires_refreshable_oauth_credentials() -> None:
         matrix.stored_config(config)
 
 
+def test_disconnect_notifier_does_not_announce_a_failed_connection(
+    isolated_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    matrix.write_private_json(matrix.CONFIG_PATH, valid_oauth_config())
+    monkeypatch.setattr(matrix.sys, "stdin", io.StringIO("!room:example.org\n"))
+    attempts = []
+
+    def fail_send(_client: Any, room_id: str, message: str) -> None:
+        attempts.append((room_id, message))
+        raise matrix.MatrixError("homeserver unavailable")
+
+    monkeypatch.setattr(matrix.MatrixClient, "send_text", fail_send)
+    with pytest.raises(matrix.MatrixError, match="homeserver unavailable"):
+        matrix.watch_disconnect()
+
+    assert len(attempts) == 1
+    assert attempts[0][1].startswith("Matrix bridge connected.")
+
+
 class FakeResponse:
     def __init__(self, payload: dict[str, Any]) -> None:
         self.payload = payload
