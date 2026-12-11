@@ -34,6 +34,15 @@ have additional platform requirements.
 
 ### macOS / Linux / WSL (Bash)
 
+Install the target host CLI first. Inline Discussion requires Node.js 20+ and
+npm. If either is missing or unusable, the installer downloads checksum-verified
+Node.js 22.24.0 on Linux and macOS (x64/ARM64), without sudo, before changing
+plugins. Other platforms require an existing Node.js installation.
+The managed runtime lives under `~/.local/share/e47-node`; its `node`, `npm`,
+and `npx` launchers go into `~/bin` if it exists, otherwise `~/.local/bin`.
+Keep that bin directory on `PATH` when starting your host CLI. The runtime
+is retained on uninstall because other tools may use it.
+
 Install for Xkodr:
 
 ```bash

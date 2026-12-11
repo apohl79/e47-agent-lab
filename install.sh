@@ -464,6 +464,86 @@ is_windows() {
     esac
 }
 
+node_runtime_available() {
+    command_exists node && command_exists npm &&
+        node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' >/dev/null 2>&1 &&
+        npm --version >/dev/null 2>&1
+}
+
+install_node_runtime() (
+    set -e
+    local version="22.24.0" platform checksum root target bin_dir name staging=""
+    [ -n "${HOME:-}" ] || error "\$HOME is empty; cannot install Node.js."
+    case "$(uname -s):$(uname -m)" in
+        Linux:x86_64)
+            platform="linux-x64"
+            checksum="041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463" ;;
+        Linux:aarch64|Linux:arm64)
+            platform="linux-arm64"
+            checksum="c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85" ;;
+        Darwin:x86_64)
+            platform="darwin-x64"
+            checksum="c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741" ;;
+        Darwin:arm64)
+            platform="darwin-arm64"
+            checksum="3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b" ;;
+        *) error "Install Node.js 20+ and npm on PATH, then rerun the installer (automatic runtime install is unavailable on this platform)." ;;
+    esac
+    root="${HOME}/.local/share/e47-node"
+    target="${root}/node-v${version}-${platform}"
+    bin_dir="$(resolve_bin_dir)"
+    for name in node npm npx; do
+        if { [ -e "$bin_dir/$name" ] || [ -L "$bin_dir/$name" ]; } &&
+            [ "$(readlink "$bin_dir/$name" 2>/dev/null || true)" != "$target/bin/$name" ]; then
+            error "Refusing to replace ${bin_dir}/${name}; install Node.js 20+ and npm on PATH, or move this launcher aside."
+        fi
+    done
+    if [ ! -d "$target" ]; then
+        command_exists curl || error "curl is required to download Node.js."
+        command_exists tar || error "tar is required to unpack Node.js."
+        if ! command_exists sha256sum && ! command_exists shasum; then
+            error "sha256sum or shasum is required to verify Node.js."
+        fi
+        mkdir -p "$root"
+        staging="$(mktemp -d "${root}/.download.XXXXXX")"
+        trap 'rm -rf "$staging"' EXIT
+        info "Downloading user-local Node.js ${version} (${platform})..."
+        curl -fSL --retry 3 "https://nodejs.org/dist/v${version}/node-v${version}-${platform}.tar.gz" \
+            -o "$staging/node.tar.gz" || error "Node.js download failed; no plugins were changed."
+        local actual
+        if command_exists sha256sum; then
+            actual="$(sha256sum "$staging/node.tar.gz")"
+        else
+            actual="$(shasum -a 256 "$staging/node.tar.gz")"
+        fi
+        [ "${actual%% *}" = "$checksum" ] || error "Node.js checksum mismatch; no plugins were changed."
+        tar -xzf "$staging/node.tar.gz" -C "$staging"
+        PATH="$staging/node-v${version}-${platform}/bin:$PATH" node_runtime_available ||
+            error "Downloaded Node.js cannot run on this system; install Node.js 20+ and npm manually."
+        mv "$staging/node-v${version}-${platform}" "$target"
+    fi
+    PATH="$target/bin:$PATH" node_runtime_available || error "Cached Node.js runtime is unusable at ${target}."
+    mkdir -p "$bin_dir"
+    for name in node npm npx; do
+        ln -sfn "$target/bin/$name" "$bin_dir/$name"
+    done
+    ok "Node.js runtime ready in ${bin_dir} (kept on marketplace uninstall)."
+)
+
+ensure_node_runtime() {
+    node_runtime_available && return 0
+    install_node_runtime
+    local bin_dir
+    bin_dir="$(resolve_bin_dir)"
+    case ":$PATH:" in
+        *":${bin_dir}:"*) ;;
+        *) warn "Add ${bin_dir} to PATH before starting your host CLI so it can find Node.js." ;;
+    esac
+    PATH="${bin_dir}:$PATH"
+    export PATH
+    node_runtime_available || error "Node.js 20+ and npm must be available before installing plugins."
+}
+
 is_managed_windows_launcher() {
     [ -f "$1" ] && grep -Fqx '# e47-managed-cli-launcher' "$1"
 }
@@ -816,6 +896,12 @@ parse_args "$@"
 
 marketplace_source="$(get_marketplace_source)"
 validate_local_versions "$marketplace_source"
+if [ "$ACTION" = "install" ]; then
+    if should_install_claude; then require_claude; fi
+    if should_install_codex; then require_codex; fi
+    if should_install_xkodr; then require_xkodr; fi
+    ensure_node_runtime
+fi
 run_for_selected_targets "$marketplace_source" "$ACTION"
 
 case "$ACTION:$TARGET_MODE" in

@@ -21,6 +21,12 @@ ln -s "$FAKE_HOST" "${FAKE_BIN}/xkodr"
 ln -s "$FAKE_HOST" "${FAKE_BIN}/claude"
 ln -s "$FAKE_HOST" "${FAKE_BIN}/codex"
 
+# Most cases exercise target selection without downloading a runtime.
+for command in node npm; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"${FAKE_BIN}/${command}"
+    chmod +x "${FAKE_BIN}/${command}"
+done
+
 run_installer() {
     : >"$LOG_FILE"
     env \
@@ -52,6 +58,75 @@ assert_host_not_logged() {
         exit 1
     fi
 }
+
+# A failed bootstrap must stop before any plugin removal or installation.
+printf '#!/usr/bin/env bash\nexit 1\n' >"${FAKE_BIN}/node"
+printf '#!/usr/bin/env bash\nexit 22\n' >"${FAKE_BIN}/curl"
+chmod +x "${FAKE_BIN}/curl"
+if run_installer; then
+    printf 'Expected missing runtime and failed download to fail installation.\n' >&2
+    exit 1
+fi
+test ! -s "$LOG_FILE"
+grep -Fq 'Node.js download failed' "${TEST_ROOT}/stderr.log"
+test -z "$(find "${TEST_HOME}/.local/share/e47-node" -name '.download.*' -print)"
+
+# Reject a corrupt download without extracting it or touching plugins.
+cat >"${FAKE_BIN}/curl" <<'EOF'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = "-o" ]; then printf 'corrupt archive\n' >"$2"; exit 0; fi
+    shift
+done
+exit 1
+EOF
+if run_installer; then
+    printf 'Expected a corrupt runtime archive to fail installation.\n' >&2
+    exit 1
+fi
+test ! -s "$LOG_FILE"
+grep -Fq 'Node.js checksum mismatch' "${TEST_ROOT}/stderr.log"
+test -z "$(find "${TEST_HOME}/.local/share/e47-node" -name '.download.*' -print)"
+
+# Never replace an unrelated runtime launcher to bootstrap a dependency.
+mkdir -p "${TEST_HOME}/.local/bin"
+printf 'user node\n' >"${TEST_HOME}/.local/bin/node"
+if run_installer; then
+    printf 'Expected an unmanaged Node.js launcher to block bootstrap.\n' >&2
+    exit 1
+fi
+test ! -s "$LOG_FILE"
+grep -Fq 'Refusing to replace' "${TEST_ROOT}/stderr.log"
+grep -Fxq 'user node' "${TEST_HOME}/.local/bin/node"
+rm "${TEST_HOME}/.local/bin/node"
+
+# Opt in to the real, checksum-verified download (also exercised by Linux CI).
+if [ "${E47_INSTALLER_TEST_DOWNLOAD:-0}" = 1 ]; then
+    rm "${FAKE_BIN}/curl"
+    run_installer
+    runtime_bin="${TEST_HOME}/.local/bin"
+    test -L "${runtime_bin}/node"
+    test -L "${runtime_bin}/npm"
+    test -L "${runtime_bin}/npx"
+    test "$("${runtime_bin}/node" --version)" = v22.24.0
+    PATH="${runtime_bin}:${PATH}" "${runtime_bin}/npm" --version
+    assert_logged "xkodr plugin add inline-discussion@e47"
+
+    # A cached runtime works offline even when the caller's Node is too old.
+    printf '#!/usr/bin/env bash\nexit 22\n' >"${FAKE_BIN}/curl"
+    chmod +x "${FAKE_BIN}/curl"
+    run_installer
+    assert_logged "xkodr plugin add inline-discussion@e47"
+    if grep -Fq 'Downloading user-local Node.js' "${TEST_ROOT}/stderr.log"; then
+        printf 'Expected the cached Node.js runtime to be reused.\n' >&2
+        exit 1
+    fi
+fi
+
+# Uninstallation does not need Node.js or attempt a download.
+run_installer uninstall
+assert_logged "xkodr plugin remove reviewers@e47"
+printf '#!/usr/bin/env bash\nexit 0\n' >"${FAKE_BIN}/node"
 
 # Xkodr is the sole implicit target even when all three CLIs are available.
 run_installer
