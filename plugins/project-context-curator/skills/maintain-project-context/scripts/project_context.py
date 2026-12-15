@@ -1295,6 +1295,11 @@ def discover_global_snapshot(roots: tuple[Path, ...]) -> dict[str, Any]:
     for root in roots:
         arguments.extend(("--workspace-root", str(root)))
     append_external_source_arguments(arguments, roots)
+    external_sources = tuple(
+        snapshot_source(json.loads(arguments[index + 1]))
+        for index, value in enumerate(arguments)
+        if value == "--external-source"
+    )
     backend = global_backend_script()
     try:
         proc = subprocess.run(
@@ -1321,7 +1326,10 @@ def discover_global_snapshot(roots: tuple[Path, ...]) -> dict[str, Any]:
     roots = snapshot_workspace_roots(snapshot)
     sources = snapshot_sources(snapshot)
     missing_sources = snapshot_missing_sources(snapshot)
-    if any(source["workspace_root"] not in roots for source in sources):
+    if any(
+        source["workspace_root"] not in roots and source not in external_sources
+        for source in sources
+    ):
         raise SystemExit("Global context discovery returned a source outside its roots")
     source_keys = {snapshot_source_key(source) for source in sources}
     if any(

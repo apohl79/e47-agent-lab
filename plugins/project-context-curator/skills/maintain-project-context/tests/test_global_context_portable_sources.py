@@ -94,6 +94,37 @@ def test_discover_cli_previews_remote_only_source_without_writing(
     assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == before
 
 
+def test_snapshot_wrapper_accepts_only_configured_portable_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import project_context
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    payload = portable_payload(tmp_path)
+    snapshot = {
+        "snapshot": "a" * 64,
+        "workspace_roots": [str(workspace)],
+        "sources": [payload],
+        "missing_sources": [],
+    }
+
+    def append_external(arguments: list[str], roots: tuple[Path, ...]) -> None:
+        arguments.extend(("--external-source", json.dumps(payload)))
+
+    monkeypatch.setattr(project_context, "append_external_source_arguments", append_external)
+    monkeypatch.setattr(
+        project_context.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(snapshot), ""),
+    )
+    assert project_context.discover_global_snapshot((workspace,)) == snapshot
+
+    snapshot["sources"] = [{**payload, "source_path": str(tmp_path / "untrusted")}]
+    with pytest.raises(SystemExit, match="source outside its roots"):
+        project_context.discover_global_snapshot((workspace,))
+
+
 def test_portable_records_preserve_identity_across_store_and_checkout_moves(
     backend: ModuleType,
     tmp_path: Path,
