@@ -386,6 +386,79 @@ def test_enrollment_rejects_a_snapshot_that_changed_after_preview(
     assert events == []
 
 
+def test_selective_enrollment_retains_catalog_and_rejects_stale_approval(
+    tmp_path: Path,
+) -> None:
+    module = load_backend_module()
+    workspace = tmp_path / "workspace"
+    first = workspace / "first"
+    selected = workspace / "selected"
+    unrelated = workspace / "unrelated"
+    write_context(first, summary="First")
+    write_context(selected, summary="Selected")
+    write_context(unrelated, summary="Unrelated")
+    first_source = module.discovered_sources((first,))[0]
+    catalog = tmp_path / "catalog.json"
+    module.write_json(catalog, module.catalog_from_records((), (first_source,)))
+    events: list[tuple[str, int]] = []
+    fake_index(module, events)
+    roots = (workspace,)
+    old_catalog = module.read_catalog(catalog)
+    # Sources in a catalog carry the configured workspace, not a nested root.
+    old_catalog["sources"][0]["workspace_root"] = str(workspace)
+    module.write_json(catalog, old_catalog)
+    sources = module.selected_enrollment_sources(roots, (), old_catalog, (str(selected),))
+    token = module.selected_snapshot_fingerprint(sources, roots, old_catalog)
+    changed_catalog = dict(old_catalog, project_count=999)
+    module.write_json(catalog, changed_catalog)
+    with pytest.raises(module.GlobalContextError, match="snapshot changed"):
+        module.sync_index(
+            roots, tmp_path / "index", catalog, tmp_path / "models",
+            enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
+        )
+    assert module.read_catalog(catalog) == changed_catalog
+    module.write_json(catalog, old_catalog)
+    module.sync_index(
+        roots, tmp_path / "index", catalog, tmp_path / "models",
+        enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
+    )
+    saved = module.read_catalog(catalog)
+    assert {source["project_path"] for source in saved["sources"]} == {str(first), str(selected)}
+    before = catalog.read_bytes()
+    with pytest.raises(module.GlobalContextError, match="snapshot changed"):
+        module.sync_index(
+            roots, tmp_path / "index", catalog, tmp_path / "models",
+            enroll_new=True, approved_snapshot=token, selected_projects=(str(unrelated),),
+        )
+    assert catalog.read_bytes() == before
+
+
+def test_selective_enrollment_preserves_unavailable_existing_source(tmp_path: Path) -> None:
+    module = load_backend_module()
+    workspace = tmp_path / "workspace"
+    previous = workspace / "previous"
+    selected = workspace / "selected"
+    write_context(previous, summary="Keep me")
+    write_context(selected, summary="New")
+    previous_source = module.discovered_sources((workspace,))[0]
+    catalog = tmp_path / "catalog.json"
+    records, _, _, _ = module.load_source_records((previous_source,))
+    module.write_json(catalog, module.catalog_from_records(records, (previous_source,)))
+    (previous / "docs/context/context.json").unlink()
+    old_catalog = module.read_catalog(catalog)
+    roots = (workspace,)
+    sources = module.selected_enrollment_sources(roots, (), old_catalog, (str(selected),))
+    token = module.selected_snapshot_fingerprint(sources, roots, old_catalog)
+    fake_index(module, [])
+    module.sync_index(
+        roots, tmp_path / "index", catalog, tmp_path / "models",
+        enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
+    )
+    saved = module.read_catalog(catalog)
+    assert previous_source.source_path in {source["source_path"] for source in saved["sources"]}
+    assert "Keep me" in {record["summary"] for record in saved["records"]}
+
+
 def test_snapshot_token_binds_an_empty_workspace_root(tmp_path: Path) -> None:
     module = load_backend_module()
     first = tmp_path / "first"

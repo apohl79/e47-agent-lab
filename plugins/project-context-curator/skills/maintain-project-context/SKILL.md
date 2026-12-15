@@ -350,6 +350,12 @@ quotas.
 never discovers or enrolls a new project.
 
 After repositories are added or removed, run `global-enroll` without a token.
+To add only specific initialized projects without removing existing sources,
+use `global-enroll --select-project <absolute-project-path>` (repeat the option
+for multiple projects). Show the exact preview and request approval, then repeat
+the same selection with `--approve-snapshot <token>`. Any catalog change or
+selected-source change invalidates the approval. Unselected discoveries are
+not enrolled.
 The session hook also reports an enrollment update when its initialized current
 project is missing from the active snapshot; it never enrolls the project
 automatically. A rejected current-project prompt is persisted privately in XDG

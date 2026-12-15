@@ -1409,6 +1409,62 @@ def catalog_has_enrollment_state(catalog: dict[str, Any]) -> bool:
     )
 
 
+def selected_enrollment_sources(
+    roots: Sequence[Path],
+    external_sources: Sequence[ContextSource],
+    catalog: dict[str, Any],
+    projects: Sequence[str],
+) -> tuple[ContextSource, ...]:
+    if not catalog_has_enrollment_state(catalog) or not isinstance(catalog.get("sources"), list):
+        raise GlobalContextError("selective enrollment requires a valid source catalog")
+    previous = []
+    for raw in catalog["sources"]:
+        if not isinstance(raw, dict):
+            raise GlobalContextError("cannot safely retain invalid catalog source")
+        try:
+            source = ContextSource(**raw)
+        except (TypeError, ValueError) as exc:
+            raise GlobalContextError("cannot safely retain invalid catalog source") from exc
+        if not all(isinstance(value, str) and value for value in (
+            source.source_path, source.project_path, source.workspace_root
+        )):
+            raise GlobalContextError("cannot safely retain invalid catalog source")
+        previous.append(source)
+    if len({source.project_path for source in previous}) != len(previous):
+        raise GlobalContextError("cannot safely retain duplicate catalog sources")
+    if any(
+        not source.project_path.startswith("pcc://")
+        and (Path(source.project_path) / IGNORE_MARKER).exists()
+        for source in previous
+    ):
+        raise GlobalContextError("cannot retain an opted-out enrolled project; refresh the catalog first")
+    discovered = {source.project_path: source for source in discovered_sources(roots, external_sources)}
+    selected = {}
+    for project in projects:
+        path = str(Path(project).expanduser().resolve()) if not project.startswith("pcc://") else project
+        if path not in discovered:
+            raise GlobalContextError(f"selected project has no discovered initialized context: {path}")
+        selected[path] = discovered[path]
+    sources = {source.project_path: source for source in previous}
+    for path, source in selected.items():
+        if path in sources and sources[path] != source:
+            raise GlobalContextError("selected project conflicts with an enrolled source")
+        sources[path] = source
+    return tuple(sorted(sources.values(), key=lambda source: source.project_path.casefold()))
+
+
+def selected_snapshot_fingerprint(
+    sources: Sequence[ContextSource], roots: Sequence[Path], catalog: dict[str, Any]
+) -> str:
+    payload = {
+        "snapshot": snapshot_fingerprint(sources, roots),
+        "catalog": catalog,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+    ).hexdigest()
+
+
 def sync_index(
     roots: Sequence[Path],
     index_dir: Path,
@@ -1419,12 +1475,21 @@ def sync_index(
     external_sources: Sequence[ContextSource] = (),
     enroll_new: bool = False,
     approved_snapshot: str | None = None,
+    selected_projects: Sequence[str] = (),
 ) -> tuple[int, int, int, tuple[str, ...]]:
     with exclusive_lock(index_dir.parent / "index.lock"):
         old_catalog = read_catalog(catalog_path)
         if enroll_new:
-            enrolled = discovered_sources(roots, external_sources)
-            current_snapshot = snapshot_fingerprint(enrolled, roots)
+            enrolled = (
+                selected_enrollment_sources(roots, external_sources, old_catalog, selected_projects)
+                if selected_projects
+                else discovered_sources(roots, external_sources)
+            )
+            current_snapshot = (
+                selected_snapshot_fingerprint(enrolled, roots, old_catalog)
+                if selected_projects
+                else snapshot_fingerprint(enrolled, roots)
+            )
             if not approved_snapshot or not SNAPSHOT_TOKEN_PATTERN.fullmatch(
                 approved_snapshot
             ):
@@ -2064,6 +2129,8 @@ def build_parser() -> argparse.ArgumentParser:
     discover = subparsers.add_parser("discover")
     discover.add_argument("--workspace-root", type=Path, action="append", required=True)
     discover.add_argument("--external-source", action="append", default=[])
+    discover.add_argument("--select-project", action="append", default=[])
+    discover.add_argument("--catalog", type=Path)
 
     doctor = subparsers.add_parser("doctor")
     doctor.add_argument("--index-dir", type=Path, required=True)
@@ -2083,6 +2150,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_index_arguments(sync)
     sync.add_argument("--enroll-new", action="store_true")
     sync.add_argument("--approved-snapshot")
+    sync.add_argument("--select-project", action="append", default=[])
     search = subparsers.add_parser("search")
     add_index_arguments(search)
     search.add_argument("--current-repo", type=Path, required=True)
@@ -2101,10 +2169,19 @@ def main(argv: list[str] | None = None) -> int:
             roots,
             external_sources,
         )
+        if args.select_project:
+            if args.catalog is None:
+                raise GlobalContextError("selective enrollment requires a catalog")
+            catalog = read_catalog(args.catalog)
+            sources = selected_enrollment_sources(roots, external_sources, catalog, args.select_project)
+            requiring_initialization = ()
         print(
             json.dumps(
                 {
-                    "snapshot": snapshot_fingerprint(sources, roots),
+                    "snapshot": (
+                        selected_snapshot_fingerprint(sources, roots, catalog)
+                        if args.select_project else snapshot_fingerprint(sources, roots)
+                    ),
                     "workspace_roots": [str(root) for root in roots],
                     "projects": [source.project_path for source in sources],
                     "sources": [source_payload(source) for source in sources],
@@ -2141,6 +2218,7 @@ def main(argv: list[str] | None = None) -> int:
         external_sources=external_sources,
         enroll_new=args.command == "sync" and args.enroll_new,
         approved_snapshot=(args.approved_snapshot if args.command == "sync" else None),
+        selected_projects=(args.select_project if args.command == "sync" else ()),
     )
     if args.command == "sync":
         print(

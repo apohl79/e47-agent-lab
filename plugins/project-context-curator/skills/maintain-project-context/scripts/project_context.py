@@ -1290,11 +1290,17 @@ def invoke_global_backend(
     return proc
 
 
-def discover_global_snapshot(roots: tuple[Path, ...]) -> dict[str, Any]:
+def discover_global_snapshot(
+    roots: tuple[Path, ...], selected_projects: list[str] | None = None
+) -> dict[str, Any]:
     arguments: list[str] = []
     for root in roots:
         arguments.extend(("--workspace-root", str(root)))
     append_external_source_arguments(arguments, roots)
+    if selected_projects:
+        arguments.extend(("--catalog", str(global_cache_dir() / GLOBAL_CATALOG_FILE)))
+        for project in selected_projects:
+            arguments.extend(("--select-project", project))
     external_sources = tuple(
         snapshot_source(json.loads(arguments[index + 1]))
         for index, value in enumerate(arguments)
@@ -1326,8 +1332,17 @@ def discover_global_snapshot(roots: tuple[Path, ...]) -> dict[str, Any]:
     roots = snapshot_workspace_roots(snapshot)
     sources = snapshot_sources(snapshot)
     missing_sources = snapshot_missing_sources(snapshot)
+    retained_sources = (
+        tuple(
+            snapshot_source(raw)
+            for raw in read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE).get("sources", [])
+        )
+        if selected_projects else ()
+    )
     if any(
-        source["workspace_root"] not in roots and source not in external_sources
+        source["workspace_root"] not in roots
+        and source not in external_sources
+        and source not in retained_sources
         for source in sources
     ):
         raise SystemExit("Global context discovery returned a source outside its roots")
@@ -1609,9 +1624,11 @@ def global_enroll(args: argparse.Namespace) -> None:
     config, roots = require_global_configuration()
     repo = context_repo(args.repo)
     if args.defer_current:
+        if args.select_project:
+            raise SystemExit("--select-project cannot be combined with --defer-current.")
         defer_current_global_enrollment(config, repo, roots)
         return
-    snapshot = discover_global_snapshot(roots)
+    snapshot = discover_global_snapshot(roots, args.select_project)
     catalog = read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE)
     if not args.approve_snapshot:
         print_snapshot_preview(snapshot, catalog)
@@ -1620,6 +1637,8 @@ def global_enroll(args: argparse.Namespace) -> None:
     require_current_global_runtime()
     arguments = backend_base_arguments(roots)
     arguments.extend(("--enroll-new", "--approved-snapshot", args.approve_snapshot))
+    for project in args.select_project or ():
+        arguments.extend(("--select-project", project))
     proc = invoke_global_backend("sync", arguments, timeout=1800)
     clear_enrolled_global_deferrals(config, snapshot)
     print(proc.stdout.strip())
@@ -5989,6 +6008,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--defer-current",
         action="store_true",
         help="Persist the user's rejection of the current project's enrollment prompt",
+    )
+    global_enroll_parser.add_argument(
+        "--select-project",
+        action="append",
+        help="Add an initialized project while retaining enrolled sources; repeat on approval",
     )
     global_enroll_parser.set_defaults(func=global_enroll)
 
