@@ -42,7 +42,7 @@ except ModuleNotFoundError:
 
 
 PROTOCOL = "xkodr.script/v1"
-PLUGIN_VERSION = "1.0.2"
+PLUGIN_VERSION = "1.0.3"
 LEGACY_CONFIG_ROOT = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "xedoc"
@@ -2297,7 +2297,6 @@ def run_persistent() -> int:
                     "extensionInteraction",
                     "commandExecutionApproval",
                     "fileChangeApproval",
-                    "permissionsApproval",
                 ],
                 "sessionUpdates": True,
                 "fileChanges": True,
