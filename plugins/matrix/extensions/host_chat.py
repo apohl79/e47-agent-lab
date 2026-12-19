@@ -16,11 +16,14 @@ import time
 from typing import Any
 
 from matrix import (
+    ACTIVE_ROOT,
     CONFIG_ROOT,
     DETACH_ROOT,
+    HEALTH_ROOT,
     MatrixClient,
     MatrixError,
     PLUGIN_VERSION,
+    active_session_lock,
     ensure_room,
     events_for_sync,
     has_stored_config,
@@ -148,7 +151,9 @@ def session_rows(client: SessionScriptClient, search: str) -> list[dict[str, Any
     return rows
 
 
-def extension_command(client: SessionScriptClient, thread_id: str, action: str) -> None:
+def extension_command(
+    client: SessionScriptClient, thread_id: str, action: str, *, restore: bool = False
+) -> None:
     commands = client.request("sessionExtension/list", {"threadId": thread_id}).get("commands")
     if not isinstance(commands, list) or not any(
         isinstance(command, dict)
@@ -163,7 +168,7 @@ def extension_command(client: SessionScriptClient, thread_id: str, action: str) 
             "threadId": thread_id,
             "extensionId": "matrix:matrix",
             "command": "matrix",
-            "arguments": [action],
+            "arguments": [action, "--restore"] if restore else [action],
         },
     )
 
@@ -205,6 +210,9 @@ class HostChat:
         self.inbound: queue.Queue[str] = queue.Queue()
         self.received_ids: deque[str] = deque(maxlen=1000)
         self.received_ids_set: set[str] = set()
+        self.restored_sessions: set[str] = set()
+        self.restore_attempted_at: dict[str, float] = {}
+        self.next_restore_at = 0.0
         self.client.set_notification_handler(self.on_notification)
 
     def _home_session(self) -> str:
@@ -379,6 +387,9 @@ class HostChat:
         threading.Thread(target=receive, daemon=True).start()
         while True:
             self.process_detach_requests()
+            if time.monotonic() >= self.next_restore_at:
+                self.restore_sessions()
+                self.next_restore_at = time.monotonic() + 10
             try:
                 message = self.inbound.get(timeout=1)
             except queue.Empty:
@@ -392,6 +403,42 @@ class HostChat:
                 reply = f"Host chat: {error}"
             if reply:
                 self.agent.send_text(self.room_id, reply)
+
+    def restore_sessions(self) -> None:
+        active_sessions: set[str] = set()
+        if ACTIVE_ROOT.is_dir():
+            for path in ACTIVE_ROOT.glob("*.json"):
+                try:
+                    state = json.loads(path.read_text())
+                    if not isinstance(state, dict):
+                        continue
+                    thread_id = state.get("threadId")
+                    if not isinstance(thread_id, str) or not thread_id:
+                        continue
+                    active_sessions.add(thread_id)
+                    if thread_id in self.restored_sessions:
+                        try:
+                            healthy = time.time() - (HEALTH_ROOT / path.name).stat().st_mtime < 45
+                        except OSError:
+                            healthy = False
+                        if healthy or time.monotonic() - self.restore_attempted_at.get(thread_id, 0) < 45:
+                            continue
+                    with active_session_lock(thread_id):
+                        if not path.is_file():
+                            continue
+                        resume_session(self.client, thread_id)
+                        action = "restart" if thread_id in self.restored_sessions else "on"
+                        extension_command(self.client, thread_id, action, restore=True)
+                        self.restored_sessions.add(thread_id)
+                        self.restore_attempted_at[thread_id] = time.monotonic()
+                except (OSError, ValueError, RpcError, KeyError) as error:
+                    print(f"Matrix session restore waiting: {error}", file=sys.stderr, flush=True)
+        self.restored_sessions.intersection_update(active_sessions)
+        self.restore_attempted_at = {
+            thread_id: attempted_at
+            for thread_id, attempted_at in self.restore_attempted_at.items()
+            if thread_id in active_sessions
+        }
 
     def process_detach_requests(self) -> None:
         if not DETACH_ROOT.is_dir():

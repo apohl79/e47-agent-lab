@@ -9,6 +9,7 @@ the Matrix agent and user accounts under ``~/.xkodr/extensions/matrix``.
 from __future__ import annotations
 
 from collections import deque
+from contextlib import contextmanager
 from html import escape
 import hashlib
 import http.client
@@ -42,7 +43,7 @@ except ModuleNotFoundError:
 
 
 PROTOCOL = "xkodr.script/v1"
-PLUGIN_VERSION = "1.0.3"
+PLUGIN_VERSION = "1.0.4"
 LEGACY_CONFIG_ROOT = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "xedoc"
@@ -56,6 +57,9 @@ CONFIG_ROOT = (
 CONFIG_PATH = CONFIG_ROOT / "config.json"
 ROOMS_ROOT = CONFIG_ROOT / "rooms"
 DETACH_ROOT = CONFIG_ROOT / "detach-requests"
+ACTIVE_ROOT = CONFIG_ROOT / "active-sessions"
+ACTIVE_LOCK_ROOT = CONFIG_ROOT / "active-session-locks"
+HEALTH_ROOT = CONFIG_ROOT / "session-health"
 LEGACY_CONFIG_PATH = LEGACY_CONFIG_ROOT / "config.json"
 LEGACY_ROOMS_ROOT = LEGACY_CONFIG_ROOT / "rooms"
 MATRIX_API_PREFIX = "/_matrix/client/v3"
@@ -242,6 +246,35 @@ def write_private_json(path: Path, value: dict[str, Any]) -> None:
     )
     temporary.chmod(0o600)
     os.replace(temporary, path)
+
+
+@contextmanager
+def active_session_lock(thread_id: str):
+    ACTIVE_LOCK_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = ACTIVE_LOCK_ROOT / f"{hashlib.sha256(thread_id.encode()).hexdigest()}.lock"
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            if not lock.read(1):
+                lock.write(b"\0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def matrix_user_id(value: str) -> bool:
@@ -2032,8 +2065,21 @@ def run_one_shot() -> int:
                 )
                 return 0
             if command in {"on", "off", "restart"}:
-                if not has_stored_config(config):
+                if command != "off" and not has_stored_config(config):
                     raise RuntimeError("Matrix is not configured. Run /matrix setup first.")
+                thread_id = context.get("threadId")
+                if not isinstance(thread_id, str) or not thread_id:
+                    raise RuntimeError("Matrix session ID is missing.")
+                active_path = ACTIVE_ROOT / f"{hashlib.sha256(thread_id.encode()).hexdigest()}.json"
+                if command in {"on", "restart"} and arguments[1:] == ["--restore"]:
+                    if not active_path.is_file():
+                        raise RuntimeError("Matrix session is no longer enabled.")
+                else:
+                    with active_session_lock(thread_id):
+                        if command == "off":
+                            active_path.unlink(missing_ok=True)
+                        else:
+                            write_private_json(active_path, {"threadId": thread_id})
                 summary = (
                     "Matrix bridge enabled for this session."
                     if command == "on"
@@ -2119,6 +2165,7 @@ def watch_disconnect() -> int:
 def run_persistent() -> int:
     thread_id = os.environ["XKODR_SESSION_SCRIPT_THREAD_ID"]
     script_id = os.environ["XKODR_SESSION_SCRIPT_ID"]
+    health_path = HEALTH_ROOT / f"{hashlib.sha256(thread_id.encode()).hexdigest()}.json"
     client = SessionScriptClient.from_host_child()
     inbound: queue.Queue[str] = queue.Queue()
     host_messages: queue.Queue[tuple[str, str]] = queue.Queue()
@@ -2380,6 +2427,7 @@ def run_persistent() -> int:
         if disconnect_notifier.stdout.readline() != b"ready\n":
             raise MatrixError("Matrix connection notification failed")
         disconnect_notifier.stdout.close()
+        next_health_at = 0.0
         pending: deque[tuple[str, str]] = deque()
         deferred_inbound: deque[str] = deque()
         last_input_status: str | None = None
@@ -2400,6 +2448,9 @@ def run_persistent() -> int:
                 )
 
         while True:
+            if time.monotonic() >= next_health_at:
+                write_private_json(health_path, {"pid": os.getpid()})
+                next_health_at = time.monotonic() + 5
             readable, _, _ = select.select([sys.stdin], [], [], 0.5)
             if readable:
                 client.handle_message(client.receive_message())
@@ -2597,6 +2648,8 @@ def run_persistent() -> int:
     finally:
         stop.set()
         client.close()
+        if load_json(health_path).get("pid") == os.getpid():
+            health_path.unlink(missing_ok=True)
         if disconnect_notifier is not None:
             assert disconnect_notifier.stdin is not None
             disconnect_notifier.stdin.close()

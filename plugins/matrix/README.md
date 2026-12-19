@@ -63,6 +63,12 @@ connection, room creation, room renames, and sync recovery; `/matrix debug off`
 disables those informational messages. Bridge warnings and errors are always
 posted to Xkodr.
 
+The host chat service restores enabled session bridges after it reconnects to
+the app-server, including after a reboot once Xkodr starts the server. Sessions
+disabled with `/matrix off` or `/detach` are not restored. Restoration still
+requires the extension's persistent approval. After upgrading from an older
+version, run `/matrix on` once in each session that should be restored.
+
 Rooms created by this version are private and invite-only, but they are not
 end-to-end encrypted. This keeps the dependency-free bridge interoperable with
 Element without storing Matrix device keys. Use a homeserver and accounts whose

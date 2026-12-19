@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 from unittest.mock import Mock
 
@@ -12,6 +15,87 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import host_chat
 import matrix
+
+
+def test_off_waits_for_in_progress_session_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_root = tmp_path / "extensions" / "matrix"
+    active_root = config_root / "active-sessions"
+    monkeypatch.setattr(matrix, "ACTIVE_LOCK_ROOT", config_root / "active-session-locks")
+    monkeypatch.setattr(host_chat, "ACTIVE_ROOT", active_root)
+    thread_id = "session"
+    marker = active_root / f"{hashlib.sha256(thread_id.encode()).hexdigest()}.json"
+    matrix.write_private_json(marker, {"threadId": thread_id})
+    started = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(host_chat, "resume_session", lambda *_args: None)
+
+    def restore(*_args, **_kwargs):
+        started.set()
+        assert release.wait(10)
+
+    monkeypatch.setattr(host_chat, "extension_command", restore)
+    chat = host_chat.HostChat.__new__(host_chat.HostChat)
+    chat.client = Mock()
+    chat.restored_sessions = set()
+    chat.restore_attempted_at = {}
+    worker = threading.Thread(target=chat.restore_sessions)
+    worker.start()
+    assert started.wait(10)
+    request = {
+        "protocol": matrix.PROTOCOL,
+        "requestId": "off",
+        "method": "extension.command.invoke",
+        "context": {"threadId": thread_id},
+        "params": {"arguments": ["off"]},
+    }
+    process = subprocess.Popen(
+        [sys.executable, str(Path(matrix.__file__))],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "XKODR_HOME": str(tmp_path)},
+    )
+    try:
+        assert process.stdin is not None
+        process.stdin.write(json.dumps(request))
+        process.stdin.close()
+        with pytest.raises(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+    finally:
+        release.set()
+        worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert process.wait(timeout=10) == 0
+    assert not marker.exists()
+
+
+def test_restore_restarts_session_without_heartbeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active_root = tmp_path / "active-sessions"
+    monkeypatch.setattr(matrix, "ACTIVE_LOCK_ROOT", tmp_path / "locks")
+    monkeypatch.setattr(host_chat, "ACTIVE_ROOT", active_root)
+    monkeypatch.setattr(host_chat, "HEALTH_ROOT", tmp_path / "health")
+    monkeypatch.setattr(host_chat.time, "monotonic", lambda: 100.0)
+    thread_id = "session"
+    marker = active_root / f"{hashlib.sha256(thread_id.encode()).hexdigest()}.json"
+    matrix.write_private_json(marker, {"threadId": thread_id})
+    resume = Mock()
+    command = Mock()
+    monkeypatch.setattr(host_chat, "resume_session", resume)
+    monkeypatch.setattr(host_chat, "extension_command", command)
+    chat = host_chat.HostChat.__new__(host_chat.HostChat)
+    chat.client = Mock()
+    chat.restored_sessions = {thread_id}
+    chat.restore_attempted_at = {thread_id: 1.0}
+
+    chat.restore_sessions()
+
+    resume.assert_called_once_with(chat.client, thread_id)
+    command.assert_called_once_with(chat.client, thread_id, "restart", restore=True)
 
 
 def test_project_path_rejects_traversal_and_symlink(tmp_path: Path) -> None:
