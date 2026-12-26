@@ -80,4 +80,8 @@ await copyFile(join(__dirname, 'src/web/index.html'), join(distDir, 'index.html'
 await copyFile(join(__dirname, 'src/web/app.css'), join(distDir, 'app.css'));
 await copyFile(join(__dirname, 'src/web/favicon.svg'), join(distDir, 'favicon.svg'));
 
+for (const font of ['XkodrAile-Regular.woff2', 'IosevkaTermNFM-Medium.woff2']) {
+  await copyFile(join(__dirname, 'src/web', font), join(distDir, font));
+}
+
 console.log('dist/ rebuilt');

@@ -2411,11 +2411,13 @@ async function handle(state: ServerState, req: IncomingMessage, res: ServerRespo
       return;
     }
   }
-  if (req.method === 'GET' && /^\/(app\.js|app\.css|favicon\.svg|chunks\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.js)$/.test(url.pathname)) {
+  if (req.method === 'GET' && /^\/(app\.js|app\.css|favicon\.svg|XkodrAile-Regular\.woff2|IosevkaTermNFM-Medium\.woff2|chunks\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.js)$/.test(url.pathname)) {
     if (state.staticDir) {
       const file = url.pathname.slice(1);
       const body = readFileSync(join(state.staticDir, file));
-      const contentType = file.endsWith('.js')
+      const contentType = file.endsWith('.woff2')
+        ? 'font/woff2'
+        : file.endsWith('.js')
         ? 'application/javascript'
         : file.endsWith('.svg')
           ? 'image/svg+xml'

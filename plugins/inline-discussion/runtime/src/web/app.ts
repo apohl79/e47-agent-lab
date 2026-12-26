@@ -1656,7 +1656,7 @@ function openComposer(
     <label class="composer-recipient">Talk to
       <select aria-label="Discussion recipient">
         <option value="thread-agent">Thread agent</option>
-        <option value="main-agent"${state.canSendToMainSession ? '' : ' disabled'}>Main agent</option>
+        <option value="main-agent"${state.canSendToMainSession ? ' selected' : ' disabled'}>Main agent</option>
       </select>
     </label>
     <div class="composer-actions">
