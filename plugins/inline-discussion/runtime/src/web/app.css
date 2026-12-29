@@ -1,10 +1,10 @@
 @font-face {
   font-family: "Iosevka Aile";
-  src: url("/XkodrAile-Regular.woff2") format("woff2");
+  src: url("./XkodrAile-Regular.woff2") format("woff2");
 }
 @font-face {
   font-family: "IosevkaTerm NFM Medium";
-  src: url("/IosevkaTermNFM-Medium.woff2") format("woff2");
+  src: url("./IosevkaTermNFM-Medium.woff2") format("woff2");
 }
 
 /* =========================================================================
