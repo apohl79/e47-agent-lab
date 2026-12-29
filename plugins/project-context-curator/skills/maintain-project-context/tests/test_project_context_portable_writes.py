@@ -18,7 +18,6 @@ from test_project_context_domain_stores import (
     manifest,
     place_domain,
     successful,
-    token,
     tree_snapshot,
 )
 
@@ -132,7 +131,7 @@ def test_register_remote_only_project_then_bootstrap_in_domain_store(
     preview = successful(*arguments, repo=unrelated, env=env)
     assert tree_snapshot(store, tmp_path / "xdg", unrelated) == before
     registered = successful(
-        *arguments, "--approve-snapshot", token(preview.stdout),
+        *arguments, "--yes",
         repo=unrelated, env=env,
     )
     project_id = next(
@@ -220,7 +219,7 @@ def test_attach_populated_legacy_store_imports_catalog_and_remote_writable_owner
     preview = successful(*arguments, repo=repo, env=env)
     assert tree_snapshot(store, main_root / "xdg") == before
     successful(
-        *arguments, "--approve-snapshot", token(preview.stdout), repo=repo, env=env
+        *arguments, "--yes", repo=repo, env=env
     )
     child = store / "stores/imported"
     assert (child / relative).read_bytes() == original
@@ -273,7 +272,7 @@ def test_second_machine_graph_uses_canonical_membership_without_bindings(
     arguments = ("git-store-init", "--store", str(store))
     preview = successful(*arguments, repo=unrelated, env=second_env)
     successful(
-        *arguments, "--approve-snapshot", token(preview.stdout),
+        *arguments, "--yes",
         repo=unrelated, env=second_env,
     )
     config = read_json(

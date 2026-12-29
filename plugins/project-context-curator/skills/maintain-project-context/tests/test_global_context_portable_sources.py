@@ -90,39 +90,37 @@ def test_discover_cli_previews_remote_only_source_without_writing(
     assert preview["projects"] == [PROJECT_URI]
     assert preview["sources"] == [payload]
     assert preview["missing_sources"] == []
-    assert len(preview["snapshot"]) == 64
+    assert "snapshot" not in preview
     assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == before
 
 
-def test_snapshot_wrapper_accepts_only_configured_portable_sources(
+def test_discovery_wrapper_accepts_only_candidates_inside_configured_roots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import project_context
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    payload = portable_payload(tmp_path)
-    snapshot = {
-        "snapshot": "a" * 64,
-        "workspace_roots": [str(workspace)],
-        "sources": [payload],
-        "missing_sources": [],
+    candidate = {
+        "source_path": str(workspace / "repo/docs/context/context.json"),
+        "project_path": str(workspace / "repo"),
+        "workspace_root": str(workspace),
     }
+    discovered = {"missing_sources": [candidate]}
 
-    def append_external(arguments: list[str], roots: tuple[Path, ...]) -> None:
-        arguments.extend(("--external-source", json.dumps(payload)))
-
-    monkeypatch.setattr(project_context, "append_external_source_arguments", append_external)
+    monkeypatch.setattr(
+        project_context, "append_external_source_arguments", lambda arguments, roots: None
+    )
     monkeypatch.setattr(
         project_context.subprocess,
         "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(snapshot), ""),
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(discovered), ""),
     )
-    assert project_context.discover_global_snapshot((workspace,)) == snapshot
+    assert project_context.discover_missing_contexts((workspace,)) == (candidate,)
 
-    snapshot["sources"] = [{**payload, "source_path": str(tmp_path / "untrusted")}]
-    with pytest.raises(SystemExit, match="source outside its roots"):
-        project_context.discover_global_snapshot((workspace,))
+    discovered["missing_sources"] = [{**candidate, "workspace_root": str(tmp_path / "other")}]
+    with pytest.raises(SystemExit, match="outside its roots"):
+        project_context.discover_missing_contexts((workspace,))
 
 
 def test_portable_records_preserve_identity_across_store_and_checkout_moves(
@@ -152,50 +150,6 @@ def test_portable_records_preserve_identity_across_store_and_checkout_moves(
     current = backend.retrieval_projects("capture", local, catalog)
     assert current[0].project_path == str(local)
     assert current[0].reason == "current"
-
-
-def test_sync_cli_rejects_changed_portable_snapshot_before_index_writes(
-    backend: ModuleType,
-    tmp_path: Path,
-) -> None:
-    payload = portable_payload(tmp_path)
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    source = parse_source(backend, payload, workspace)
-    approved = backend.snapshot_fingerprint((source,), (workspace,))
-    extra_payload = portable_payload(tmp_path, OTHER_ID)
-    index_dir = tmp_path / "derived/index"
-    catalog = tmp_path / "derived/catalog.json"
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPTS / "global_context.py"),
-            "sync",
-            "--workspace-root",
-            str(workspace),
-            "--external-source",
-            json.dumps(payload),
-            "--external-source",
-            json.dumps(extra_payload),
-            "--index-dir",
-            str(index_dir),
-            "--catalog",
-            str(catalog),
-            "--model-cache",
-            str(tmp_path / "models"),
-            "--enroll-new",
-            "--approved-snapshot",
-            approved,
-        ],
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode != 0
-    assert "snapshot changed" in result.stderr
-    assert not catalog.exists()
-    assert not index_dir.exists()
 
 
 def test_refresh_rebinds_only_enrolled_project_ids(

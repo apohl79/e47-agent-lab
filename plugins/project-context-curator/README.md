@@ -25,9 +25,9 @@ decisions while keeping private context private.
   deterministic abbreviation, morphology, and identifier reranking.
 - A context audit for stale, duplicated, divergent, dead-path, time-bound, and
   oversized records.
-- Explicit snapshot enrollment for optional cross-project retrieval. New
-  projects are never silently added to that index; a rejected current-project
-  prompt can be deferred privately with `global-enroll --defer-current`.
+- Optional cross-project retrieval without an enrollment step: every project in
+  the store and every context beneath the configured workspace roots is indexed
+  automatically; `.no-project-context` opts a repository out.
 - User-confirmed domain roots that automatically add current and future
   initialized or bound repositories while keeping local paths private.
 - Read-only graph exports in text, JSON, Mermaid, DOT, and self-contained HTML
@@ -47,15 +47,16 @@ root rules, or migrate its knowledge and member projects between stores. New
 GitHub repositories can be created through `gh` after account, owner/name,
 visibility, and the migration preview are approved.
 
-On another machine, clone and configure the main store through
-`project-context-curator:configure-context-storage`, activate the registered
-domain submodules you need, and bind available component checkouts by Git remote.
+On another machine, clone the main store and run `git-store-attach --store
+<clone> --writable` once; no migration or approval token is needed. Activate the
+registered domain submodules you need. Component checkouts bind to their store
+project by Git remote automatically on first use.
 Checkout paths may differ. Component source need not exist locally: inspect its
 remote at a pinned commit and capture/update knowledge using the stable project
 ID with source-remote and source-commit provenance. A binding alone is not source
 verification. Use `git-store-register` to preview and approve a new remote-only
 project identity, then bootstrap verified records without creating a source
-checkout. New sources for global retrieval still require enrollment approval.
+checkout.
 
 Read-only agents can instead clone an authorized domain repository directly and
 run `git-store-attach --store <clone> --read-only` in isolated PCC runtime
@@ -142,8 +143,8 @@ PR publication are currently rejected before mutation.
 Important project knowledge is often rediscovered in every new agent session,
 then lost again with the conversation. The curator keeps only durable facts,
 preserves their source and scope, and provides a review path when that
-knowledge becomes stale. Its explicit enrollment and private-scope boundaries
-avoid turning a convenience index into an unreviewed data-sharing mechanism.
+knowledge becomes stale. Private user and machine scopes never leave the
+machine, and retrieved records are always labelled as untrusted evidence.
 
 ## Xkodr and Codex compatibility
 

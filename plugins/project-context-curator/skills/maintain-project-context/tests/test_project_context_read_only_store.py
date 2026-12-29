@@ -33,9 +33,7 @@ def snapshot(tmp_path: Path):
     remote = initialize_git_store(store)
     arguments = ("storage-migrate", "--target", "git-store", "--store", str(store))
     preview = run_context(*arguments, repo=project, env=producer_env)
-    token = next(line.removeprefix("Snapshot token: ") for line in preview.stdout.splitlines()
-                 if line.startswith("Snapshot token: "))
-    migrated = run_context(*arguments, "--approve-snapshot", token,
+    migrated = run_context(*arguments, "--yes",
                            repo=project, env=producer_env)
     assert migrated.returncode == 0, migrated.stderr
     clone = tmp_path / "snapshot"
@@ -128,7 +126,7 @@ def test_attach_requires_manifest_and_preserves_existing_runtime(snapshot, tmp_p
     rejected = run_context("git-store-attach", "--store", str(clone), "--read-only",
                            repo=client, env=env)
     assert rejected.returncode == 1
-    assert "existing configuration will not be replaced" in rejected.stderr
+    assert "will not replace it" in rejected.stderr
     assert config.read_bytes() == before
 
 
@@ -226,3 +224,25 @@ def test_writable_attach_writes_existing_store_without_migration(snapshot, tmp_p
         remote, "show", "main:scopes/domains/voice/context.json"
     ).stdout
     assert list(client.iterdir()) == []
+
+
+def test_read_only_status_does_not_promise_automatic_binding(snapshot, tmp_path):
+    clone, _remote, _client, env, project_id = snapshot
+    manifest_path = clone / "project-context-store.json"
+    manifest = read_json(manifest_path)
+    manifest["projects"][project_id]["remote_url"] = "github.com/acme/service"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    initialize_git_repository(checkout)
+    run_git(checkout, "remote", "add", "origin", "git@github.com:acme/service.git")
+    attach(snapshot)
+
+    status = run_context("status", repo=checkout, env=env)
+
+    assert (
+        status.returncode,
+        f"Known component checkout detected: {project_id}" in status.stdout,
+        "--project-store-id" in status.stdout,
+        "binds to its existing context" in status.stdout,
+        (checkout / "docs").exists(),
+    ) == (0, True, True, False, False)

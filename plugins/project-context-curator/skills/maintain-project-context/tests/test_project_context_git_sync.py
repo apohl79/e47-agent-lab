@@ -16,17 +16,8 @@ from scope_test_support import (
 )
 
 
-def snapshot_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def migration_arguments(
-    store: Path, workspace: Path, token: str | None = None
+    store: Path, workspace: Path, apply: bool = False
 ) -> tuple[str, ...]:
     arguments = (
         "storage-migrate",
@@ -37,7 +28,7 @@ def migration_arguments(
         "--workspace-root",
         str(workspace),
     )
-    return arguments if token is None else (*arguments, "--approve-snapshot", token)
+    return (*arguments, "--yes") if apply else arguments
 
 
 def initialize_local_context(tmp_path: Path) -> tuple[dict[str, str], Path]:
@@ -59,7 +50,7 @@ def configure_store(
     remote = initialize_git_store(store)
     preview = run_context(*migration_arguments(store, tmp_path), repo=repo, env=env)
     result = run_context(
-        *migration_arguments(store, tmp_path, snapshot_token(preview.stdout)),
+        *migration_arguments(store, tmp_path, apply=True),
         repo=repo,
         env=env,
     )
@@ -243,29 +234,6 @@ def test_missing_upstream_rejects_before_canonical_mutation(tmp_path: Path) -> N
     assert (
         result.returncode,
         "push remote" in result.stderr,
-        (repo / "docs/context/context.json").exists(),
-        (store / "project-context-store.json").exists(),
-    ) == (1, True, True, False)
-
-
-def test_changed_push_target_rejects_approved_snapshot(tmp_path: Path) -> None:
-    env, repo = initialize_local_context(tmp_path)
-    store = tmp_path / "store"
-    initialize_git_store(store)
-    preview = run_context(*migration_arguments(store, tmp_path), repo=repo, env=env)
-    alternate = tmp_path / "alternate.git"
-    run_git(tmp_path, "init", "--bare", str(alternate))
-    run_git(store, "remote", "set-url", "--push", "origin", str(alternate))
-
-    result = run_context(
-        *migration_arguments(store, tmp_path, snapshot_token(preview.stdout)),
-        repo=repo,
-        env=env,
-    )
-
-    assert (
-        result.returncode,
-        "snapshot changed" in result.stderr,
         (repo / "docs/context/context.json").exists(),
         (store / "project-context-store.json").exists(),
     ) == (1, True, True, False)

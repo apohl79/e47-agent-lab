@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -38,8 +37,6 @@ DENSE_DIMENSION = 384
 SPARSE_AVERAGE_LENGTH = 128.0
 COLLECTION = "project_context"
 INDEX_SCHEMA_VERSION = 3
-LEGACY_RECORD_CATALOG_SCHEMA_VERSION = 1
-SOURCE_CATALOG_SCHEMA_VERSIONS = frozenset({2, INDEX_SCHEMA_VERSION})
 SEARCH_CANDIDATES = 50
 RELATIONSHIP_GRAPH_SCHEMA_VERSION = 1
 RELATIONSHIP_GRAPH_MAX_DEPTH = 2
@@ -56,7 +53,6 @@ SUMMARY_OUTPUT_LIMIT = 500
 APPLICABILITY_OUTPUT_LIMIT = 500
 DIAGNOSTIC_OUTPUT_LIMIT = 1024
 DIAGNOSTIC_COUNT_LIMIT = 20
-SNAPSHOT_TOKEN_PATTERN = re.compile(r"[0-9a-f]{64}")
 ALL_PROJECTS_HINT = re.compile(
     r"\b((all|every) (projects|repositories|repos)|any (project|repository|repo)|"
     r"across (the )?(workspace|projects|repositories|repos)|cross[- ]project|"
@@ -485,28 +481,6 @@ def parse_external_sources(
     return tuple(
         sorted(sources.values(), key=lambda source: source.project_path.casefold())
     )
-
-
-def snapshot_fingerprint(
-    sources: Sequence[ContextSource], roots: Sequence[Path] | None = None
-) -> str:
-    workspace_roots = (
-        tuple(roots)
-        if roots is not None
-        else tuple(
-            Path(value) for value in {source.workspace_root for source in sources}
-        )
-    )
-    payload = {
-        "workspace_roots": sorted(
-            {str(root.expanduser().resolve()) for root in workspace_roots},
-            key=str.casefold,
-        ),
-        "sources": [source_payload(source) for source in sources],
-    }
-    return hashlib.sha256(
-        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-    ).hexdigest()
 
 
 def resolved_applicability(
@@ -1120,7 +1094,6 @@ def catalog_from_records(
         "dense_model_revision": DENSE_MODEL_REVISION,
         "sparse_model": SPARSE_MODEL,
         "sparse_model_revision": SPARSE_MODEL_REVISION,
-        "enrollment_policy": "snapshot",
         "project_nodes": [asdict(node) for node in nodes],
         "projects": sorted({node.project for node in nodes}, key=str.casefold),
         "project_count": len(enrolled),
@@ -1398,73 +1371,6 @@ def catalog_is_compatible(catalog: dict[str, Any]) -> bool:
     )
 
 
-def catalog_has_enrollment_state(catalog: dict[str, Any]) -> bool:
-    schema_version = catalog.get("index_schema_version")
-    if type(schema_version) is not int:
-        return False
-    if schema_version in SOURCE_CATALOG_SCHEMA_VERSIONS:
-        return isinstance(catalog.get("sources"), list)
-    return schema_version == LEGACY_RECORD_CATALOG_SCHEMA_VERSION and isinstance(
-        catalog.get("records"), list
-    )
-
-
-def selected_enrollment_sources(
-    roots: Sequence[Path],
-    external_sources: Sequence[ContextSource],
-    catalog: dict[str, Any],
-    projects: Sequence[str],
-) -> tuple[ContextSource, ...]:
-    if not catalog_has_enrollment_state(catalog) or not isinstance(catalog.get("sources"), list):
-        raise GlobalContextError("selective enrollment requires a valid source catalog")
-    previous = []
-    for raw in catalog["sources"]:
-        if not isinstance(raw, dict):
-            raise GlobalContextError("cannot safely retain invalid catalog source")
-        try:
-            source = ContextSource(**raw)
-        except (TypeError, ValueError) as exc:
-            raise GlobalContextError("cannot safely retain invalid catalog source") from exc
-        if not all(isinstance(value, str) and value for value in (
-            source.source_path, source.project_path, source.workspace_root
-        )):
-            raise GlobalContextError("cannot safely retain invalid catalog source")
-        previous.append(source)
-    if len({source.project_path for source in previous}) != len(previous):
-        raise GlobalContextError("cannot safely retain duplicate catalog sources")
-    if any(
-        not source.project_path.startswith("pcc://")
-        and (Path(source.project_path) / IGNORE_MARKER).exists()
-        for source in previous
-    ):
-        raise GlobalContextError("cannot retain an opted-out enrolled project; refresh the catalog first")
-    discovered = {source.project_path: source for source in discovered_sources(roots, external_sources)}
-    selected = {}
-    for project in projects:
-        path = str(Path(project).expanduser().resolve()) if not project.startswith("pcc://") else project
-        if path not in discovered:
-            raise GlobalContextError(f"selected project has no discovered initialized context: {path}")
-        selected[path] = discovered[path]
-    sources = {source.project_path: source for source in previous}
-    for path, source in selected.items():
-        if path in sources and sources[path] != source:
-            raise GlobalContextError("selected project conflicts with an enrolled source")
-        sources[path] = source
-    return tuple(sorted(sources.values(), key=lambda source: source.project_path.casefold()))
-
-
-def selected_snapshot_fingerprint(
-    sources: Sequence[ContextSource], roots: Sequence[Path], catalog: dict[str, Any]
-) -> str:
-    payload = {
-        "snapshot": snapshot_fingerprint(sources, roots),
-        "catalog": catalog,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-    ).hexdigest()
-
-
 def sync_index(
     roots: Sequence[Path],
     index_dir: Path,
@@ -1473,40 +1379,10 @@ def sync_index(
     scope_roots: Sequence[Path] | Path | None = None,
     *,
     external_sources: Sequence[ContextSource] = (),
-    enroll_new: bool = False,
-    approved_snapshot: str | None = None,
-    selected_projects: Sequence[str] = (),
 ) -> tuple[int, int, int, tuple[str, ...]]:
     with exclusive_lock(index_dir.parent / "index.lock"):
         old_catalog = read_catalog(catalog_path)
-        if enroll_new:
-            enrolled = (
-                selected_enrollment_sources(roots, external_sources, old_catalog, selected_projects)
-                if selected_projects
-                else discovered_sources(roots, external_sources)
-            )
-            current_snapshot = (
-                selected_snapshot_fingerprint(enrolled, roots, old_catalog)
-                if selected_projects
-                else snapshot_fingerprint(enrolled, roots)
-            )
-            if not approved_snapshot or not SNAPSHOT_TOKEN_PATTERN.fullmatch(
-                approved_snapshot
-            ):
-                raise GlobalContextError(
-                    "approved snapshot token must be 64 lowercase hexadecimal characters"
-                )
-            if not hmac.compare_digest(current_snapshot, approved_snapshot):
-                raise GlobalContextError(
-                    "discovered project snapshot changed; preview it again before approval"
-                )
-        else:
-            if not catalog_has_enrollment_state(old_catalog):
-                raise GlobalContextError(
-                    "global enrollment catalog is missing or invalid; preview "
-                    "global-enroll and request approval again"
-                )
-            enrolled = catalog_sources(old_catalog, roots, external_sources)
+        enrolled = discovered_sources(roots, external_sources)
         records, active_sources, failures, failed = load_source_records(enrolled)
         normalized_scope_roots = (
             (scope_roots,)
@@ -2129,8 +2005,6 @@ def build_parser() -> argparse.ArgumentParser:
     discover = subparsers.add_parser("discover")
     discover.add_argument("--workspace-root", type=Path, action="append", required=True)
     discover.add_argument("--external-source", action="append", default=[])
-    discover.add_argument("--select-project", action="append", default=[])
-    discover.add_argument("--catalog", type=Path)
 
     doctor = subparsers.add_parser("doctor")
     doctor.add_argument("--index-dir", type=Path, required=True)
@@ -2148,9 +2022,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync = subparsers.add_parser("sync")
     add_index_arguments(sync)
-    sync.add_argument("--enroll-new", action="store_true")
-    sync.add_argument("--approved-snapshot")
-    sync.add_argument("--select-project", action="append", default=[])
     search = subparsers.add_parser("search")
     add_index_arguments(search)
     search.add_argument("--current-repo", type=Path, required=True)
@@ -2169,19 +2040,9 @@ def main(argv: list[str] | None = None) -> int:
             roots,
             external_sources,
         )
-        if args.select_project:
-            if args.catalog is None:
-                raise GlobalContextError("selective enrollment requires a catalog")
-            catalog = read_catalog(args.catalog)
-            sources = selected_enrollment_sources(roots, external_sources, catalog, args.select_project)
-            requiring_initialization = ()
         print(
             json.dumps(
                 {
-                    "snapshot": (
-                        selected_snapshot_fingerprint(sources, roots, catalog)
-                        if args.select_project else snapshot_fingerprint(sources, roots)
-                    ),
                     "workspace_roots": [str(root) for root in roots],
                     "projects": [source.project_path for source in sources],
                     "sources": [source_payload(source) for source in sources],
@@ -2216,9 +2077,6 @@ def main(argv: list[str] | None = None) -> int:
         args.model_cache,
         args.scope_root,
         external_sources=external_sources,
-        enroll_new=args.command == "sync" and args.enroll_new,
-        approved_snapshot=(args.approved_snapshot if args.command == "sync" else None),
-        selected_projects=(args.select_project if args.command == "sync" else ()),
     )
     if args.command == "sync":
         print(

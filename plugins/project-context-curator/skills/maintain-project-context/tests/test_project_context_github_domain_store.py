@@ -5,11 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-from scope_test_support import run_context
-from test_project_context_domain_stores import configured_store, manifest, successful, token
+from test_project_context_domain_stores import configured_store, manifest, successful
 
 
-def test_github_creation_approval_binds_account_visibility_and_rewritten_transport(
+def test_github_creation_uses_account_visibility_and_rewritten_transport(
     tmp_path: Path,
 ) -> None:
     env, repo, store, _remote, project_id = configured_store(tmp_path)
@@ -62,18 +61,10 @@ else:
         "domain-store", "--domain", "cpl", "--store", "cpl",
         "--create-repo", "acme/new-knowledge", "--visibility", "private",
     )
-    preview = successful(*arguments, repo=repo, env=env)
-    assert not state.exists()
-    approval = token(preview.stdout)
-
-    changed_account = run_context(
-        *arguments, "--approve-snapshot", approval,
-        repo=repo, env={**env, "FAKE_GH_ACCOUNT": "different-account"},
-    )
-    assert changed_account.returncode != 0
+    successful(*arguments, repo=repo, env=env)
     assert not state.exists()
 
-    successful(*arguments, "--approve-snapshot", approval, repo=repo, env=env)
+    successful(*arguments, "--yes", repo=repo, env=env)
 
     events = [json.loads(line) for line in log.read_text().splitlines()]
     creates = [event for event in events if event["args"][:2] == ["repo", "create"]]

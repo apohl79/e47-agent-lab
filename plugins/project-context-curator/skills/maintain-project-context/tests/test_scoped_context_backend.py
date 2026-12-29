@@ -162,7 +162,6 @@ def test_scope_record_is_indexed_without_becoming_an_enrolled_project(
     write_scope_context(scope_root, [{"kind": "domain", "selector": "billing"}])
     install_fake_index(module, ())
     module.collection_is_available = lambda _path: False
-    sources = module.discovered_sources((workspace,))
     catalog_path = tmp_path / "catalog.json"
 
     result = module.sync_index(
@@ -171,8 +170,6 @@ def test_scope_record_is_indexed_without_becoming_an_enrolled_project(
         catalog_path,
         tmp_path / "models",
         scope_root,
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources, (workspace,)),
     )
     catalog = module.read_catalog(catalog_path)
 
@@ -236,7 +233,6 @@ def test_external_project_source_and_multiple_scope_roots_are_indexed(
     )
     install_fake_index(module, ())
     module.collection_is_available = lambda _path: False
-    sources = module.discovered_sources((workspace,), (external,))
     catalog_path = tmp_path / "catalog.json"
 
     result = module.sync_index(
@@ -246,8 +242,6 @@ def test_external_project_source_and_multiple_scope_roots_are_indexed(
         tmp_path / "models",
         (domain_root, private_root),
         external_sources=(external,),
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources, (workspace,)),
     )
     catalog = module.read_catalog(catalog_path)
 

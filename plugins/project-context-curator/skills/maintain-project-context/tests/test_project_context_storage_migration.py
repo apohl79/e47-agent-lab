@@ -24,15 +24,6 @@ def git_init(path: Path) -> None:
     )
 
 
-def snapshot_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def remove_context_identities(repo: Path) -> bytes:
     path = repo / "docs/context/context.json"
     data = read_json(path)
@@ -95,8 +86,7 @@ def select_local_runtime(
         "local",
         "--project-visibility",
         visibility,
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -128,8 +118,7 @@ def migrate_to_git_store(
         str(store),
         "--workspace-root",
         str(workspace),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -159,8 +148,7 @@ def test_unconfigured_runtime_can_select_local_mode_with_exact_approval(
         "local",
         "--project-visibility",
         "versioned",
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -266,8 +254,7 @@ def test_storage_migration_round_trip_preserves_records_and_private_context(
         "local",
         "--project-visibility",
         "versioned",
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -322,58 +309,6 @@ def test_storage_migration_round_trip_preserves_records_and_private_context(
         "local",
         False,
     )
-
-
-def test_reverse_migration_rejects_stale_snapshot_without_partial_changes(
-    tmp_path: Path,
-) -> None:
-    env = isolated_environment(tmp_path / "xdg")
-    repo = tmp_path / "repo"
-    store = tmp_path / "store"
-    git_init(repo)
-    initialize_git_store(store)
-    run_context("init", "--visibility", "local", repo=repo, env=env)
-    migrate_to_git_store(repo, env, store, tmp_path)
-    preview = run_context(
-        "storage-migrate",
-        "--target",
-        "local",
-        "--project-visibility",
-        "local",
-        repo=repo,
-        env=env,
-    )
-    changed = run_context(
-        "add-term",
-        "--term",
-        "Changed",
-        "--definition",
-        "Changed after preview",
-        repo=repo,
-        env=env,
-    )
-    applied = run_context(
-        "storage-migrate",
-        "--target",
-        "local",
-        "--project-visibility",
-        "local",
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
-        repo=repo,
-        env=env,
-    )
-    config = read_json(tmp_path / "xdg/config/config.json")
-
-    assert (
-        changed.returncode,
-        applied.returncode,
-        "snapshot changed" in applied.stderr.casefold(),
-        (repo / "docs/context/context.json").exists(),
-        (store / "project-context-store.json").exists(),
-        config["storage_runtime"]["mode"],
-        "git_store" in config,
-    ) == (0, 1, True, False, True, "git-store", True)
 
 
 def test_reverse_migration_requires_every_project_to_have_one_local_binding(

@@ -252,7 +252,7 @@ def run(pc: Any, args: Any) -> None:
         migration = argparse.Namespace(
             repo=args.repo, domain=request["domain"], store=request["store"],
             remote=request["remote"], create_repo=request["create_repo"],
-            visibility=request["visibility"], approve_snapshot=journal["plan"]["token"],
+            visibility=request["visibility"], yes=True,
         )
         pc.domain_stores.run(pc, migration)
         if journal_path.exists():

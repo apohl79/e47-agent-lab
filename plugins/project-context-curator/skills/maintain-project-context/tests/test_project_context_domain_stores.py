@@ -19,14 +19,6 @@ def successful(*arguments: str, repo: Path, env: dict[str, str]):
     return result
 
 
-def token(output: str) -> str:
-    return next(
-        line.removeprefix("Snapshot token: ")
-        for line in output.splitlines()
-        if line.startswith("Snapshot token: ")
-    )
-
-
 def manifest(store: Path) -> dict:
     return read_json(store / "project-context-store.json")
 
@@ -75,7 +67,7 @@ def configured_store(
     arguments = ("git-store-init", "--store", str(store))
     preview = successful(*arguments, repo=repo, env=env)
     successful(
-        *arguments, "--approve-snapshot", token(preview.stdout), repo=repo, env=env
+        *arguments, "--yes", repo=repo, env=env
     )
     project_id = next(iter(manifest(store)["projects"]))
     successful(
@@ -101,7 +93,7 @@ def place_domain(repo: Path, env: dict[str, str], store: str, remote: Path | Non
         arguments += ("--remote", str(remote))
     preview = successful(*arguments, repo=repo, env=env)
     return successful(
-        *arguments, "--approve-snapshot", token(preview.stdout), repo=repo, env=env
+        *arguments, "--yes", repo=repo, env=env
     )
 
 
@@ -141,7 +133,7 @@ def test_main_store_placement_requires_approval_and_keeps_context_in_main(
     assert tree_snapshot(store, tmp_path / "xdg") == before
 
     successful(
-        *arguments, "--approve-snapshot", token(preview.stdout), repo=repo, env=env
+        *arguments, "--yes", repo=repo, env=env
     )
     assert (store / "projects" / project_id / "context.json").is_file()
     assert (store / "scopes/domains/cpl/context.json").is_file()
@@ -203,27 +195,6 @@ def test_domain_round_trip_preserves_whole_bundle_and_publishes_child_first(
     assert (store / scope_relative).read_bytes() == before_scope
     assert manifest(store).get("project_owners", {}).get(project_id, "main") == "main"
     assert not (child / project_relative).exists()
-
-
-def test_stale_domain_snapshot_rejects_without_mutation(tmp_path: Path) -> None:
-    env, repo, store, _remote, _project_id = configured_store(tmp_path)
-    child_remote = domain_remote(tmp_path)
-    arguments = (
-        "domain-store", "--domain", "cpl", "--store", "cpl",
-        "--remote", str(child_remote),
-    )
-    preview = successful(*arguments, repo=repo, env=env)
-    successful(
-        "add-term", "--term", "Changed", "--definition", "Invalidates migration",
-        repo=repo, env=env,
-    )
-    before = tree_snapshot(store, child_remote, tmp_path / "xdg")
-    result = run_context(
-        *arguments, "--approve-snapshot", token(preview.stdout), repo=repo, env=env
-    )
-    assert result.returncode != 0
-    assert tree_snapshot(store, child_remote, tmp_path / "xdg") == before
-    assert not (store / ".gitmodules").exists()
 
 
 def test_missing_domain_checkout_fails_without_main_store_fallback(

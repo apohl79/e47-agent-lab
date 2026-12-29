@@ -228,23 +228,20 @@ def test_empty_enrolled_source_is_refreshed_when_records_return(tmp_path: Path) 
     fake_index(module, events)
     module.collection_is_available = lambda _path: True
     write_context(project, summary="First")
-    sources = module.discovered_sources((workspace,))
     module.sync_index(
         (workspace,),
         index,
         catalog,
         tmp_path / "models",
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources),
     )
     write_context(project, summary=None)
     module.sync_index(
-        (workspace,), index, catalog, tmp_path / "models", enroll_new=False
+        (workspace,), index, catalog, tmp_path / "models"
     )
     empty_catalog = module.read_catalog(catalog)
     write_context(project, summary="Returned")
     module.sync_index(
-        (workspace,), index, catalog, tmp_path / "models", enroll_new=False
+        (workspace,), index, catalog, tmp_path / "models"
     )
     repaired_catalog = module.read_catalog(catalog)
 
@@ -264,14 +261,11 @@ def test_opt_out_removes_an_already_enrolled_source_on_refresh(tmp_path: Path) -
     fake_index(module, events)
     module.collection_is_available = lambda _path: True
     write_context(project, summary="Remove me")
-    sources = module.discovered_sources((workspace,))
     module.sync_index(
         (workspace,),
         tmp_path / "index",
         catalog,
         tmp_path / "models",
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources),
     )
     (project / ".no-project-context").write_text("disabled\n", encoding="utf-8")
 
@@ -280,7 +274,6 @@ def test_opt_out_removes_an_already_enrolled_source_on_refresh(tmp_path: Path) -
         tmp_path / "index",
         catalog,
         tmp_path / "models",
-        enroll_new=False,
     )
     refreshed = module.read_catalog(catalog)
 
@@ -300,19 +293,16 @@ def test_invalid_enrolled_source_retains_points_until_repaired(tmp_path: Path) -
     fake_index(module, events)
     module.collection_is_available = lambda _path: True
     write_context(project, summary="Trusted value")
-    sources = module.discovered_sources((workspace,))
     module.sync_index(
         (workspace,),
         tmp_path / "index",
         catalog,
         tmp_path / "models",
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources),
     )
     (project / "docs/context/context.json").write_text("{", encoding="utf-8")
 
     _, _, _, failures = module.sync_index(
-        (workspace,), tmp_path / "index", catalog, tmp_path / "models", enroll_new=False
+        (workspace,), tmp_path / "index", catalog, tmp_path / "models"
     )
     retained = module.read_catalog(catalog)
 
@@ -323,189 +313,64 @@ def test_invalid_enrolled_source_retains_points_until_repaired(tmp_path: Path) -
     ) == (["Trusted value"], 1, False)
 
 
-def test_enrolled_source_cannot_be_redirected_after_approval(tmp_path: Path) -> None:
+def test_symlinked_context_is_dropped_without_following_its_target(tmp_path: Path) -> None:
     module = load_backend_module()
     workspace = tmp_path / "workspace"
-    approved_project = workspace / "approved"
+    project = workspace / "project"
+    outside = tmp_path / "outside/docs/context/context.json"
     catalog = tmp_path / "catalog.json"
     events: list[tuple[str, int]] = []
     fake_index(module, events)
     module.collection_is_available = lambda _path: True
-    write_context(approved_project, summary="Approved value")
-    sources = module.discovered_sources((workspace,))
-    module.sync_index(
-        (workspace,),
-        tmp_path / "index",
-        catalog,
-        tmp_path / "models",
-        enroll_new=True,
-        approved_snapshot=module.snapshot_fingerprint(sources),
-    )
-    unapproved_context = workspace / "unapproved/docs/context/context.json"
-    write_context(workspace / "unapproved", summary="Unapproved value")
-    approved_context = approved_project / "docs/context/context.json"
-    approved_context.unlink()
-    approved_context.symlink_to(unapproved_context)
+    write_context(project, summary="Original value")
+    write_context(tmp_path / "outside", summary="Outside value")
+    module.sync_index((workspace,), tmp_path / "index", catalog, tmp_path / "models")
+    context = project / "docs/context/context.json"
+    context.unlink()
+    context.symlink_to(outside)
 
-    _, _, _, failures = module.sync_index(
-        (workspace,),
-        tmp_path / "index",
-        catalog,
-        tmp_path / "models",
-        enroll_new=False,
-    )
-    retained = module.read_catalog(catalog)
+    module.sync_index((workspace,), tmp_path / "index", catalog, tmp_path / "models")
+    refreshed = module.read_catalog(catalog)
 
-    assert [record["summary"] for record in retained["records"]] == ["Approved value"]
-    assert len(failures) == 1
+    assert (refreshed["sources"], refreshed["records"]) == ([], [])
 
 
-def test_enrollment_rejects_a_snapshot_that_changed_after_preview(
-    tmp_path: Path,
-) -> None:
+def test_new_context_is_indexed_without_enrollment(tmp_path: Path) -> None:
     module = load_backend_module()
     workspace = tmp_path / "workspace"
-    write_context(workspace / "first", summary="First")
-    approved = module.snapshot_fingerprint(module.discovered_sources((workspace,)))
-    write_context(workspace / "added-after-preview", summary="Added later")
     catalog = tmp_path / "catalog.json"
-    events: list[tuple[str, int]] = []
-    fake_index(module, events)
-
-    with pytest.raises(module.GlobalContextError, match="snapshot changed"):
-        module.sync_index(
-            (workspace,),
-            tmp_path / "index",
-            catalog,
-            tmp_path / "models",
-            enroll_new=True,
-            approved_snapshot=approved,
-        )
-
-    assert not catalog.exists()
-    assert events == []
-
-
-def test_selective_enrollment_retains_catalog_and_rejects_stale_approval(
-    tmp_path: Path,
-) -> None:
-    module = load_backend_module()
-    workspace = tmp_path / "workspace"
-    first = workspace / "first"
-    selected = workspace / "selected"
-    unrelated = workspace / "unrelated"
-    write_context(first, summary="First")
-    write_context(selected, summary="Selected")
-    write_context(unrelated, summary="Unrelated")
-    first_source = module.discovered_sources((first,))[0]
-    catalog = tmp_path / "catalog.json"
-    module.write_json(catalog, module.catalog_from_records((), (first_source,)))
-    events: list[tuple[str, int]] = []
-    fake_index(module, events)
-    roots = (workspace,)
-    old_catalog = module.read_catalog(catalog)
-    # Sources in a catalog carry the configured workspace, not a nested root.
-    old_catalog["sources"][0]["workspace_root"] = str(workspace)
-    module.write_json(catalog, old_catalog)
-    sources = module.selected_enrollment_sources(roots, (), old_catalog, (str(selected),))
-    token = module.selected_snapshot_fingerprint(sources, roots, old_catalog)
-    changed_catalog = dict(old_catalog, project_count=999)
-    module.write_json(catalog, changed_catalog)
-    with pytest.raises(module.GlobalContextError, match="snapshot changed"):
-        module.sync_index(
-            roots, tmp_path / "index", catalog, tmp_path / "models",
-            enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
-        )
-    assert module.read_catalog(catalog) == changed_catalog
-    module.write_json(catalog, old_catalog)
-    module.sync_index(
-        roots, tmp_path / "index", catalog, tmp_path / "models",
-        enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
-    )
-    saved = module.read_catalog(catalog)
-    assert {source["project_path"] for source in saved["sources"]} == {str(first), str(selected)}
-    before = catalog.read_bytes()
-    with pytest.raises(module.GlobalContextError, match="snapshot changed"):
-        module.sync_index(
-            roots, tmp_path / "index", catalog, tmp_path / "models",
-            enroll_new=True, approved_snapshot=token, selected_projects=(str(unrelated),),
-        )
-    assert catalog.read_bytes() == before
-
-
-def test_selective_enrollment_preserves_unavailable_existing_source(tmp_path: Path) -> None:
-    module = load_backend_module()
-    workspace = tmp_path / "workspace"
-    previous = workspace / "previous"
-    selected = workspace / "selected"
-    write_context(previous, summary="Keep me")
-    write_context(selected, summary="New")
-    previous_source = module.discovered_sources((workspace,))[0]
-    catalog = tmp_path / "catalog.json"
-    records, _, _, _ = module.load_source_records((previous_source,))
-    module.write_json(catalog, module.catalog_from_records(records, (previous_source,)))
-    (previous / "docs/context/context.json").unlink()
-    old_catalog = module.read_catalog(catalog)
-    roots = (workspace,)
-    sources = module.selected_enrollment_sources(roots, (), old_catalog, (str(selected),))
-    token = module.selected_snapshot_fingerprint(sources, roots, old_catalog)
     fake_index(module, [])
-    module.sync_index(
-        roots, tmp_path / "index", catalog, tmp_path / "models",
-        enroll_new=True, approved_snapshot=token, selected_projects=(str(selected),),
-    )
-    saved = module.read_catalog(catalog)
-    assert previous_source.source_path in {source["source_path"] for source in saved["sources"]}
-    assert "Keep me" in {record["summary"] for record in saved["records"]}
+    module.collection_is_available = lambda _path: True
+    write_context(workspace / "first", summary="First")
+    module.sync_index((workspace,), tmp_path / "index", catalog, tmp_path / "models")
+    write_context(workspace / "added-later", summary="Added later")
+
+    module.sync_index((workspace,), tmp_path / "index", catalog, tmp_path / "models")
+
+    assert {record["summary"] for record in module.read_catalog(catalog)["records"]} == {
+        "First",
+        "Added later",
+    }
 
 
-def test_snapshot_token_binds_an_empty_workspace_root(tmp_path: Path) -> None:
-    module = load_backend_module()
-    first = tmp_path / "first"
-    second = tmp_path / "second"
-    first.mkdir()
-    second.mkdir()
-
-    first_token = module.snapshot_fingerprint((), (first,))
-    second_token = module.snapshot_fingerprint((), (second,))
-
-    assert first_token != second_token
-
-
-def test_enrollment_rejects_a_non_ascii_snapshot_token_cleanly(tmp_path: Path) -> None:
+def test_missing_catalog_is_built_from_discovery(tmp_path: Path) -> None:
     module = load_backend_module()
     workspace = tmp_path / "workspace"
     write_context(workspace / "repo", summary="Value")
-
-    with pytest.raises(module.GlobalContextError, match="snapshot token"):
-        module.sync_index(
-            (workspace,),
-            tmp_path / "index",
-            tmp_path / "catalog.json",
-            tmp_path / "models",
-            enroll_new=True,
-            approved_snapshot="é",
-        )
-
-
-def test_missing_catalog_aborts_without_recreating_the_index(tmp_path: Path) -> None:
-    module = load_backend_module()
     events: list[tuple[str, int]] = []
     fake_index(module, events)
 
-    with pytest.raises(module.GlobalContextError, match="enrollment catalog"):
-        module.sync_index(
-            (tmp_path / "workspace",),
-            tmp_path / "index",
-            tmp_path / "missing-catalog.json",
-            tmp_path / "models",
-            enroll_new=False,
-        )
+    module.sync_index(
+        (workspace,),
+        tmp_path / "index",
+        tmp_path / "missing-catalog.json",
+        tmp_path / "models",
+    )
 
-    assert events == []
+    assert events == [("recreate", 0), ("upsert", 1)]
 
 
-def test_legacy_catalog_migrates_known_sources_without_new_enrollment(
+def test_legacy_catalog_is_rebuilt_from_discovered_sources(
     tmp_path: Path,
 ) -> None:
     module = load_backend_module()
@@ -526,7 +391,6 @@ def test_legacy_catalog_migrates_known_sources_without_new_enrollment(
         tmp_path / "index",
         catalog,
         tmp_path / "models",
-        enroll_new=False,
     )
     migrated = module.read_catalog(catalog)
 
@@ -554,7 +418,6 @@ def test_missing_collection_forces_full_rebuild(tmp_path: Path) -> None:
         tmp_path / "missing",
         catalog,
         tmp_path / "models",
-        enroll_new=False,
     )
 
     assert events == [("recreate", 0), ("upsert", 1)]

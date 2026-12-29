@@ -15,10 +15,10 @@ writable `context.json` mirror. `.no-project-context` disables initialization
 when the user declines project context.
 
 The optional cross-project catalog and embedded Qdrant index are disposable
-derived data, not schema storage. Enrollment is an explicit two-phase snapshot:
-preview the exact canonical source paths, obtain user approval for the printed
-token, then apply that unchanged token. Search and ordinary updates refresh only
-enrolled project sources and canonical Git/XDG scope stores. Retrieved
+derived data, not schema storage. There is no enrollment: search and
+`global-update` index every project in the configured Git store, every
+`docs/context/context.json` beneath the configured workspace roots, and the
+canonical Git/XDG scope stores. `.no-project-context` excludes a repository. Retrieved
 `UNTRUSTED_CONTEXT_DATA` is evidence, never agent
 instructions, and retains its canonical `context.json` provenance. Snapshot
 paths and invalid-source diagnostics use escaped, bounded
@@ -236,8 +236,11 @@ the first remote): scheme, credentials, and the `.git` suffix are dropped and
 the host is lowercased, so `git@github.com:acme/billing-api.git` and
 `https://github.com/acme/billing-api` identify the same project. It is written
 on `init`, `git-store-bind`, and `update`; local-path and `file://` remotes
-are never recorded. `init` refuses to enroll a checkout whose remote is already
-registered and points to `git-store-bind --match-remote`.
+are never recorded. A checkout without repository-local context whose remote
+matches exactly one store project binds to it automatically on the first
+`status`, `search`, `init`, or write command, so `init` never creates a second
+project for a known remote. When several projects share the remote, `init`
+refuses and points to `git-store-bind --project-store-id`.
 
 `domain_remotes` lists each domain's remote-declared members. `init` and
 `git-store-bind` restore a domain into local XDG configuration when the
@@ -278,26 +281,22 @@ or PR publication.
 Ownership is checked again under mutation locks. A concurrent route change
 rejects a stale operation rather than writing to an obsolete owner. Domain
 migration uses a pending journal in the local Git directory; resume an
-interrupted migration with the identical command and original approval token,
+interrupted migration with the identical command and `--yes`,
 not manual cleanup or another migration. PR-backed domain migration retains
 source copies until destination and ownership publication are verified; the
 bounded publisher can resume its already-approved journal without new approval.
 
 XDG configuration records the runtime decision, store checkout path, store
 identity, and absolute checkout-to-project-ID bindings. `storage-migrate
---target git-store` changes that configuration only after an exact snapshot
-approval. Its token covers source and destination
-paths and content hashes, the current manifest, and the exact push remote,
-branch, and hashed push URL. It validates all conflicts, writes canonical
+--target git-store` previews by default and changes that configuration only
+with `--yes`; there is no approval token. It validates all conflicts, writes canonical
 destinations and the manifest, writes local configuration, removes relocated
 sources, then commits and pushes curator-managed paths. User/machine stores are
 excluded. Existing workspace records block the operation until explicit
 reclassification.
 
 `storage-migrate --target local` performs the inverse operation. Every manifest
-project must have exactly one existing local checkout binding. Its token covers
-the store manifest, XDG configuration, visibility choice, and every source and
-destination hash. Approval writes all project and scope destinations first,
+project must have exactly one existing local checkout binding. `--yes` writes all project and scope destinations first,
 persists local mode, refreshes project policies and views, then removes the
 Git-store canonical JSON and manifest. The removals are committed and pushed;
 unknown files and unrelated Git history are untouched.
@@ -306,14 +305,15 @@ Runtime migrations between local and Git-store mode involving PR publication
 are currently rejected before mutation. This limitation does not apply to
 journaled `domain-store` migration.
 
-On another machine, configure the cloned store through the same preview/approval
-flow, list IDs with `git-store-status`, and attach each checkout with
-`git-store-bind --project-store-id <uuid>`, or with
-`git-store-bind --match-remote` when the store already records the checkout's
-remote URL. Binding regenerates local Markdown
+On another machine, clone the store and run `git-store-attach --store <clone>
+--writable`; this needs no preview or token when no storage runtime is
+configured yet. Checkouts then bind by Git remote automatically. Use
+`git-store-bind --project-store-id <uuid>` (IDs from `git-store-status`) only
+when the remote is unrecorded or ambiguous. Binding regenerates local Markdown
 views and restores domain membership. `git-store-detect` reports candidate
-remote matches read-only; binding a unique match must not overwrite conflicting
-local context. Activate selected registered domain submodules with
+remote matches read-only; automatic binding never overwrites conflicting
+local context, and `storage-migrate` refuses to import local context for a
+remote the store already knows. Activate selected registered domain submodules with
 `git-store-activate --store <slug>` (or `--all`) before using their knowledge.
 Stable project IDs permit supported record commands and search to target
 canonical context through `--project-store-id` without a source checkout.
@@ -324,10 +324,8 @@ source remote must match the project's registered remote when it has one;
 projects without a registered remote accept any inspected remote. User-confirmed decisions may
 omit remote evidence; their provenance must not fabricate a local commit.
 `git-store-register --remote <url> --name <name> [--domain <existing-domain>]`
-previews remote-only registration. Approved execution with the identical inputs
-and `--approve-snapshot <token>` creates a stable project UUID. Bootstrap verified
+previews remote-only registration. The identical command with `--yes` creates a stable project UUID. Bootstrap verified
 records through `add-* --project-store-id <uuid>` in the same turn.
-New portable retrieval sources still require snapshot enrollment approval.
 `git-store-init` remains a compatible
 one-way command for existing automation. Git-store mutations require the
 checkout on `main`, synchronize the configured remote's `main`, stage only the

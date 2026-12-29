@@ -62,7 +62,7 @@ def configured_global_environment(
     return env, workspace
 
 
-def test_global_init_preview_lists_contexts_requiring_initialization(
+def test_global_init_lists_contexts_requiring_initialization(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
@@ -70,13 +70,18 @@ def test_global_init_preview_lists_contexts_requiring_initialization(
     missing = workspace / "missing"
     repo.mkdir()
     (missing / ".git").mkdir(parents=True)
+    fake_uv = tmp_path / "fake-uv"
+    fake_uv.write_text(f"#!{sys.executable}\nprint('ok')\n", encoding="utf-8")
+    fake_uv.chmod(0o755)
+    env = isolated_environment(tmp_path)
+    env["PROJECT_CONTEXT_CURATOR_UV"] = str(fake_uv)
 
     proc = run_context(
         "global-init",
         "--workspace-root",
         str(workspace),
         repo=repo,
-        env=isolated_environment(tmp_path),
+        env=env,
     )
     initialization_payloads = [
         json.loads(line)
@@ -87,7 +92,7 @@ def test_global_init_preview_lists_contexts_requiring_initialization(
     assert (
         proc.returncode,
         proc.stderr,
-        "Projects requiring context initialization: 1" in proc.stdout,
+        "Git repositories without project context: 1" in proc.stdout,
         initialization_payloads,
     ) == (
         0,
@@ -126,9 +131,9 @@ def test_disabled_global_status_in_hook_format_requires_onboarding(
         (
             "Global context onboarding required. Before normal project work, "
             "proactively use the Project Context Curator skill, honor the storage "
-            "runtime status, confirm workspace roots, preview global-init, request "
-            "approval for the exact snapshot, bootstrap every listed missing context "
-            "with verified non-empty records, and rerun global-init with the approved token."
+            "runtime status, confirm workspace roots with the user, and run "
+            "global-init. Then bootstrap the listed repositories without context "
+            "that the user wants initialized; new contexts are indexed automatically."
         ),
     ]
 
@@ -143,7 +148,7 @@ def test_disabled_global_status_in_hook_format_requires_onboarding(
     ),
     ids=("missing", "empty", "malformed-v2", "future"),
 )
-def test_invalid_global_catalog_status_requires_approved_repair(
+def test_unbuilt_global_catalog_status_needs_no_repair(
     tmp_path: Path,
     catalog: dict[str, object] | None,
 ) -> None:
@@ -154,14 +159,9 @@ def test_invalid_global_catalog_status_requires_approved_repair(
     proc = run_context("global-status", "--format", "hook", repo=repo, env=env)
 
     assert proc.stdout.splitlines() == [
-        "Global context enrollment repair required: catalog is missing or invalid.",
+        "Global context index: active across 0 projects and 0 records.",
         f"Workspace roots: {workspace.resolve()}",
-        (
-            "Before normal project work, proactively use the Project Context Curator "
-            "skill to preview global-enroll for the configured workspace roots, show "
-            "the exact snapshot, ask the user to approve that snapshot, and rerun "
-            "global-enroll with the approved token."
-        ),
+        "The standard search command queries this global index automatically.",
     ]
 
 
@@ -188,7 +188,7 @@ def test_schema_v2_catalog_status_remains_active_during_automatic_upgrade(
     ]
 
 
-def test_search_with_invalid_catalog_emits_repair_trigger_and_local_results(
+def test_search_with_unavailable_runtime_falls_back_to_local_results(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
@@ -211,6 +211,6 @@ def test_search_with_invalid_catalog_emits_repair_trigger_and_local_results(
     assert (
         proc.returncode,
         "pattern | Local fallback" in proc.stdout,
-        "Global context enrollment repair required" in proc.stderr,
-        "preview global-enroll" in proc.stderr,
-    ) == (0, True, True, True)
+        "enrollment" in proc.stderr,
+        "Using repository-local context search." in proc.stderr,
+    ) == (0, True, False, True)

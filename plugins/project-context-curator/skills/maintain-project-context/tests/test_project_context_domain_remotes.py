@@ -17,23 +17,13 @@ from scope_test_support import (
 WORKER_REMOTE = "github.com/acme/worker"
 
 
-def snapshot_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def configure_git_store_runtime(repo: Path, store: Path, env: dict[str, str]) -> None:
     preview = run_context("git-store-init", "--store", str(store), repo=repo, env=env)
     approved = run_context(
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )

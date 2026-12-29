@@ -171,22 +171,20 @@ def test_discovery_does_not_offer_unsafe_context_path(
     assert discovered == ((), ())
 
 
-def test_snapshot_token_remains_stable_after_approved_bootstrap(
+def test_bootstrapped_project_moves_from_missing_to_discovered(
     backend: ModuleType,
     tmp_path: Path,
 ) -> None:
     workspace = tmp_path / "workspace"
     project = workspace / "project"
     create_git_repository(project)
-    before_sources, before_missing = backend.discover_context_candidates((workspace,))
-    before_token = backend.snapshot_fingerprint(before_sources, (workspace,))
+    _, before_missing = backend.discover_context_candidates((workspace,))
 
     write_context(project)
     after_sources, after_missing = backend.discover_context_candidates((workspace,))
-    after_token = backend.snapshot_fingerprint(after_sources, (workspace,))
 
-    assert (before_missing, after_missing, before_token == after_token) == (
+    assert (before_missing, after_sources, after_missing) == (
+        (source(backend, project, workspace),),
         (source(backend, project, workspace),),
         (),
-        True,
     )

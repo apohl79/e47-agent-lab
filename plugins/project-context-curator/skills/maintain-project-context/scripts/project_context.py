@@ -7,7 +7,6 @@ import argparse
 import fcntl
 import getpass
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -57,7 +56,6 @@ GLOBAL_CONFIG_SCHEMA_VERSION = 6
 GLOBAL_CONFIG_FILE = "config.json"
 GLOBAL_RUNTIME_FILE = "runtime.json"
 GLOBAL_CATALOG_FILE = "catalog.json"
-GLOBAL_ENROLLMENT_DEFERRALS_KEY = "global_enrollment_deferrals"
 GLOBAL_INDEX_DIR = "qdrant"
 GLOBAL_MODEL_DIR = "models"
 GLOBAL_CONTEXTS_DIR = "contexts"
@@ -113,8 +111,6 @@ GIT_STORE_NETWORK_TIMEOUT_SECONDS = 30
 GIT_STORE_READ_SYNC_INTERVAL_SECONDS = 15 * 60
 GLOBAL_INDEX_SCHEMA_VERSION = 3
 GLOBAL_RELATIONSHIP_GRAPH_SCHEMA_VERSION = 1
-GLOBAL_LEGACY_RECORD_CATALOG_SCHEMA_VERSION = 1
-GLOBAL_SOURCE_CATALOG_SCHEMA_VERSIONS = frozenset({2, GLOBAL_INDEX_SCHEMA_VERSION})
 GLOBAL_RESULT_PREFIX = "UNTRUSTED_CONTEXT_DATA"
 UNTRUSTED_SNAPSHOT_TYPE = "UNTRUSTED_SNAPSHOT_DATA"
 UNTRUSTED_DIAGNOSTIC_TYPE = "UNTRUSTED_CONTEXT_DIAGNOSTIC"
@@ -126,26 +122,12 @@ GLOBAL_KIND_OUTPUT_LIMIT = 32
 GLOBAL_LABEL_OUTPUT_LIMIT = 200
 GLOBAL_PATH_OUTPUT_LIMIT = 1024
 LOCAL_SUMMARY_OUTPUT_LIMIT = 500
-SNAPSHOT_TOKEN_PATTERN = re.compile(r"[0-9a-f]{64}")
 GLOBAL_ONBOARDING_GUIDANCE = (
     "Global context onboarding required. Before normal project work, proactively use "
     "the Project Context Curator skill, honor the storage runtime status, confirm "
-    "workspace roots, preview global-init, request approval for the exact "
-    "snapshot, bootstrap every listed missing context with verified non-empty records, "
-    "and rerun global-init with the approved token."
-)
-GLOBAL_ENROLLMENT_REPAIR_GUIDANCE = (
-    "Before normal project work, proactively use the Project Context Curator "
-    "skill to preview global-enroll for the configured workspace roots, show "
-    "the exact snapshot, ask the user to approve that snapshot, and rerun "
-    "global-enroll with the approved token."
-)
-GLOBAL_ENROLLMENT_UPDATE_GUIDANCE = (
-    "Global context enrollment update required: the current initialized project "
-    "is missing from the approved source snapshot. Before normal project work, "
-    "proactively use the Project Context Curator skill to preview global-enroll "
-    "for the configured workspace roots, show the exact snapshot, ask the user "
-    "to approve that snapshot, and rerun global-enroll with the approved token."
+    "workspace roots with the user, and run global-init. Then bootstrap the listed "
+    "repositories without context that the user wants initialized; new contexts are "
+    "indexed automatically."
 )
 
 TERM_KINDS = {
@@ -323,18 +305,6 @@ def snapshot_source(raw: Any) -> dict[str, str] | None:
     return source
 
 
-def snapshot_sources(snapshot: dict[str, Any]) -> tuple[dict[str, str], ...]:
-    raw_sources = snapshot.get("sources")
-    if not isinstance(raw_sources, list):
-        raise SystemExit("Global context discovery returned invalid snapshot sources")
-    sources = tuple(snapshot_source(raw) for raw in raw_sources)
-    if any(source is None for source in sources):
-        raise SystemExit(
-            "Global context discovery returned an invalid or overlong snapshot path"
-        )
-    return tuple(source for source in sources if source is not None)
-
-
 def snapshot_missing_sources(snapshot: dict[str, Any]) -> tuple[dict[str, str], ...]:
     raw_sources = snapshot.get("missing_sources", [])
     if not isinstance(raw_sources, list):
@@ -345,24 +315,6 @@ def snapshot_missing_sources(snapshot: dict[str, Any]) -> tuple[dict[str, str], 
             "Global context discovery returned an invalid or overlong missing source path"
         )
     return tuple(source for source in sources if source is not None)
-
-
-def snapshot_workspace_roots(snapshot: dict[str, Any]) -> tuple[str, ...]:
-    raw_roots = snapshot.get("workspace_roots")
-    if not isinstance(raw_roots, list) or not raw_roots:
-        raise SystemExit("Global context discovery returned invalid workspace roots")
-    if any(
-        not isinstance(root, str) or not root or len(root) > SNAPSHOT_PATH_LIMIT
-        for root in raw_roots
-    ):
-        raise SystemExit(
-            "Global context discovery returned an invalid or overlong workspace root"
-        )
-    return tuple(dict.fromkeys(raw_roots))
-
-
-def snapshot_source_key(source: dict[str, str]) -> tuple[str, ...]:
-    return tuple(source[field] for field in SNAPSHOT_SOURCE_FIELDS)
 
 
 def print_snapshot_source(change: str, source: dict[str, str]) -> None:
@@ -1290,26 +1242,14 @@ def invoke_global_backend(
     return proc
 
 
-def discover_global_snapshot(
-    roots: tuple[Path, ...], selected_projects: list[str] | None = None
-) -> dict[str, Any]:
+def discover_missing_contexts(roots: tuple[Path, ...]) -> tuple[dict[str, str], ...]:
     arguments: list[str] = []
     for root in roots:
         arguments.extend(("--workspace-root", str(root)))
     append_external_source_arguments(arguments, roots)
-    if selected_projects:
-        arguments.extend(("--catalog", str(global_cache_dir() / GLOBAL_CATALOG_FILE)))
-        for project in selected_projects:
-            arguments.extend(("--select-project", project))
-    external_sources = tuple(
-        snapshot_source(json.loads(arguments[index + 1]))
-        for index, value in enumerate(arguments)
-        if value == "--external-source"
-    )
-    backend = global_backend_script()
     try:
         proc = subprocess.run(
-            [sys.executable, str(backend), "discover", *arguments],
+            [sys.executable, str(global_backend_script()), "discover", *arguments],
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1324,96 +1264,18 @@ def discover_global_snapshot(
         detail = " ".join((proc.stderr or proc.stdout).split())
         raise SystemExit(untrusted_diagnostic_line("global discovery failed", detail))
     try:
-        snapshot = json.loads(proc.stdout)
+        discovered = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise SystemExit("Global context discovery returned invalid JSON") from exc
-    if not isinstance(snapshot, dict) or not snapshot.get("snapshot"):
-        raise SystemExit("Global context discovery returned no snapshot token")
-    roots = snapshot_workspace_roots(snapshot)
-    sources = snapshot_sources(snapshot)
-    missing_sources = snapshot_missing_sources(snapshot)
-    retained_sources = (
-        tuple(
-            snapshot_source(raw)
-            for raw in read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE).get("sources", [])
-        )
-        if selected_projects else ()
-    )
-    if any(
-        source["workspace_root"] not in roots
-        and source not in external_sources
-        and source not in retained_sources
-        for source in sources
-    ):
-        raise SystemExit("Global context discovery returned a source outside its roots")
-    source_keys = {snapshot_source_key(source) for source in sources}
-    if any(
-        source["workspace_root"] not in roots
-        or snapshot_source_key(source) not in source_keys
-        for source in missing_sources
-    ):
+    if not isinstance(discovered, dict):
+        raise SystemExit("Global context discovery returned invalid JSON")
+    missing = snapshot_missing_sources(discovered)
+    allowed = {str(root) for root in roots}
+    if any(source["workspace_root"] not in allowed for source in missing):
         raise SystemExit(
-            "Global context discovery returned a missing source outside its snapshot"
+            "Global context discovery returned a missing source outside its roots"
         )
-    return snapshot
-
-
-def print_snapshot_preview(
-    snapshot: dict[str, Any], previous_catalog: dict[str, Any]
-) -> None:
-    for root in snapshot_workspace_roots(snapshot):
-        print(
-            json.dumps(
-                {
-                    "type": UNTRUSTED_SNAPSHOT_TYPE,
-                    "change": "workspace_root",
-                    "workspace_root": root,
-                },
-                ensure_ascii=True,
-                sort_keys=True,
-            )
-        )
-    missing_sources = snapshot_missing_sources(snapshot)
-    print(f"Projects requiring context initialization: {len(missing_sources)}")
-    for source in missing_sources:
-        print_snapshot_source("initialize", source)
-    current_sources = {
-        snapshot_source_key(source): source for source in snapshot_sources(snapshot)
-    }
-    raw_previous = previous_catalog.get("sources", [])
-    previous_values = (
-        tuple(snapshot_source(raw) for raw in raw_previous)
-        if isinstance(raw_previous, list)
-        else ()
-    )
-    previous_sources = {
-        snapshot_source_key(source): source
-        for source in previous_values
-        if source is not None
-    }
-    added = sorted(set(current_sources) - set(previous_sources))
-    removed = sorted(set(previous_sources) - set(current_sources))
-    print(f"Projects to enroll: {len(added)}")
-    for key in added:
-        print_snapshot_source("add", current_sources[key])
-    print(f"Projects to remove: {len(removed)}")
-    for key in removed:
-        print_snapshot_source("remove", previous_sources[key])
-    print(f"Projects retained: {len(set(current_sources) & set(previous_sources))}")
-    print(f"Snapshot token: {snapshot['snapshot']}")
-    print("No changes made. Ask the user to approve this exact snapshot token.")
-
-
-def validate_snapshot_approval(snapshot: dict[str, Any], approved: str) -> None:
-    current = str(snapshot.get("snapshot", ""))
-    if not SNAPSHOT_TOKEN_PATTERN.fullmatch(approved):
-        raise SystemExit(
-            "Approved snapshot token must be 64 lowercase hexadecimal characters."
-        )
-    if not hmac.compare_digest(current, approved):
-        raise SystemExit(
-            "Discovered project snapshot changed. Preview it again before approval."
-        )
+    return missing
 
 
 def validate_workspace_roots(values: list[Path]) -> tuple[Path, ...]:
@@ -1458,48 +1320,35 @@ def global_upgrade(args: argparse.Namespace) -> None:
 
 def global_init(args: argparse.Namespace) -> None:
     roots = validate_workspace_roots(args.workspace_root)
-    snapshot = discover_global_snapshot(roots)
-    if not args.approve_snapshot:
-        print_snapshot_preview(
-            snapshot, read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE)
-        )
-        return
-    validate_snapshot_approval(snapshot, args.approve_snapshot)
     detail = (
         "Qdrant runtime already current"
         if global_runtime_is_current()
         else validate_global_runtime()
     )
-    arguments = backend_base_arguments(roots)
-    arguments.extend(("--enroll-new", "--approved-snapshot", args.approve_snapshot))
-    proc = invoke_global_backend("sync", arguments, timeout=1800)
+    proc = invoke_global_backend("sync", backend_base_arguments(roots), timeout=1800)
     stamp = now_iso()
-    previous = global_config()
-    config = {
-        "schema_version": GLOBAL_CONFIG_SCHEMA_VERSION,
-        "enabled": True,
-        "enrollment_policy": "snapshot",
-        "workspace_roots": [str(root) for root in roots],
-        "domains": previous.get("domains", {}),
-        "git_store": previous.get("git_store"),
-        GLOBAL_ENROLLMENT_DEFERRALS_KEY: previous.get(
-            GLOBAL_ENROLLMENT_DEFERRALS_KEY, {}
-        ),
-        "storage_runtime": previous.get("storage_runtime"),
-        "runtime_upgrade_policy": "prompt",
-        "created_at": previous.get("created_at", stamp),
-        "updated_at": stamp,
-    }
-    if config["git_store"] is None:
-        del config["git_store"]
-    if not config[GLOBAL_ENROLLMENT_DEFERRALS_KEY]:
-        del config[GLOBAL_ENROLLMENT_DEFERRALS_KEY]
-    if config["storage_runtime"] is None:
-        del config["storage_runtime"]
+    config = global_config()
+    config.update(
+        {
+            "schema_version": GLOBAL_CONFIG_SCHEMA_VERSION,
+            "enabled": True,
+            "workspace_roots": [str(root) for root in roots],
+            "runtime_upgrade_policy": "prompt",
+            "created_at": config.get("created_at", stamp),
+            "updated_at": stamp,
+        }
+    )
+    config.setdefault("domains", {})
+    for obsolete in ("enrollment_policy", "global_enrollment_deferrals"):
+        config.pop(obsolete, None)
     write_global_config(config)
     print(detail or "Qdrant runtime ready")
     print(proc.stdout.strip())
     print(f"Global context configured: {global_config_dir() / GLOBAL_CONFIG_FILE}")
+    missing = discover_missing_contexts(roots)
+    print(f"Git repositories without project context: {len(missing)}")
+    for source in missing:
+        print_snapshot_source("initialize", source)
 
 
 def require_global_configuration() -> tuple[dict[str, Any], tuple[Path, ...]]:
@@ -1533,128 +1382,6 @@ def global_update(args: argparse.Namespace) -> None:
     print(proc.stdout.strip())
 
 
-def current_global_source(
-    repo: Path,
-    roots: tuple[Path, ...],
-) -> dict[str, str] | None:
-    workspace = containing_workspace(repo, roots)
-    source_path = context_path(repo)
-    if workspace is None or not source_path.is_file():
-        return None
-    return {
-        "source_path": str(source_path),
-        "project_path": str(repo),
-        "workspace_root": str(workspace),
-    }
-
-
-def global_enrollment_deferred(
-    config: dict[str, Any],
-    source: dict[str, str],
-) -> bool:
-    raw_deferrals = config.get(GLOBAL_ENROLLMENT_DEFERRALS_KEY)
-    if not isinstance(raw_deferrals, dict):
-        return False
-    raw_deferral = raw_deferrals.get(source["project_path"])
-    return (
-        isinstance(raw_deferral, dict)
-        and raw_deferral.get("source_path") == source["source_path"]
-    )
-
-
-def defer_current_global_enrollment(
-    config: dict[str, Any],
-    repo: Path,
-    roots: tuple[Path, ...],
-) -> None:
-    source = current_global_source(repo, roots)
-    if source is None:
-        raise SystemExit(
-            "Current project has no initialized context within the configured "
-            "global workspace roots."
-        )
-    raw_deferrals = config.get(GLOBAL_ENROLLMENT_DEFERRALS_KEY)
-    deferrals = raw_deferrals if isinstance(raw_deferrals, dict) else {}
-    current = deferrals.get(source["project_path"])
-    if (
-        isinstance(current, dict)
-        and current.get("source_path") == source["source_path"]
-    ):
-        print("Global enrollment prompt is already deferred for the current project.")
-        return
-    deferrals[source["project_path"]] = {
-        "source_path": source["source_path"],
-        "deferred_at": now_iso(),
-    }
-    config[GLOBAL_ENROLLMENT_DEFERRALS_KEY] = deferrals
-    write_global_config(config)
-    print("Deferred global enrollment prompt for the current project.")
-
-
-def clear_enrolled_global_deferrals(
-    config: dict[str, Any],
-    snapshot: dict[str, Any],
-) -> None:
-    raw_deferrals = config.get(GLOBAL_ENROLLMENT_DEFERRALS_KEY)
-    if not isinstance(raw_deferrals, dict):
-        return
-    enrolled = {
-        (source["project_path"], source["source_path"])
-        for source in snapshot_sources(snapshot)
-    }
-    retained = {
-        project: deferral
-        for project, deferral in raw_deferrals.items()
-        if not (
-            isinstance(project, str)
-            and isinstance(deferral, dict)
-            and (project, deferral.get("source_path")) in enrolled
-        )
-    }
-    if retained == raw_deferrals:
-        return
-    if retained:
-        config[GLOBAL_ENROLLMENT_DEFERRALS_KEY] = retained
-    else:
-        config.pop(GLOBAL_ENROLLMENT_DEFERRALS_KEY, None)
-    write_global_config(config)
-
-
-def global_enroll(args: argparse.Namespace) -> None:
-    config, roots = require_global_configuration()
-    repo = context_repo(args.repo)
-    if args.defer_current:
-        if args.select_project:
-            raise SystemExit("--select-project cannot be combined with --defer-current.")
-        defer_current_global_enrollment(config, repo, roots)
-        return
-    snapshot = discover_global_snapshot(roots, args.select_project)
-    catalog = read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE)
-    if not args.approve_snapshot:
-        print_snapshot_preview(snapshot, catalog)
-        return
-    validate_snapshot_approval(snapshot, args.approve_snapshot)
-    require_current_global_runtime()
-    arguments = backend_base_arguments(roots)
-    arguments.extend(("--enroll-new", "--approved-snapshot", args.approve_snapshot))
-    for project in args.select_project or ():
-        arguments.extend(("--select-project", project))
-    proc = invoke_global_backend("sync", arguments, timeout=1800)
-    clear_enrolled_global_deferrals(config, snapshot)
-    print(proc.stdout.strip())
-
-
-def global_catalog_has_enrollment_state(catalog: dict[str, Any]) -> bool:
-    schema_version = catalog.get("index_schema_version")
-    if type(schema_version) is not int:
-        return False
-    if schema_version in GLOBAL_SOURCE_CATALOG_SCHEMA_VERSIONS:
-        return isinstance(catalog.get("sources"), list)
-    return schema_version == GLOBAL_LEGACY_RECORD_CATALOG_SCHEMA_VERSION and isinstance(
-        catalog.get("records"), list
-    )
-
-
 def global_catalog_requires_refresh(catalog: dict[str, Any]) -> bool:
     graph = catalog.get("relationship_graph")
     return (
@@ -1662,23 +1389,6 @@ def global_catalog_requires_refresh(catalog: dict[str, Any]) -> bool:
         or not isinstance(graph, dict)
         or graph.get("schema_version") != GLOBAL_RELATIONSHIP_GRAPH_SCHEMA_VERSION
     )
-
-
-def global_catalog_omits_current_project(
-    catalog: dict[str, Any], current_source: dict[str, str]
-) -> bool:
-    raw_sources = catalog.get("sources")
-    if not isinstance(raw_sources, list):
-        return False
-    for enrolled_source in raw_sources:
-        if not isinstance(enrolled_source, dict):
-            continue
-        if (
-            enrolled_source.get("project_path") == current_source["project_path"]
-            or enrolled_source.get("source_path") == current_source["source_path"]
-        ):
-            return False
-    return True
 
 
 def global_status(args: argparse.Namespace) -> None:
@@ -1697,29 +1407,7 @@ def global_status(args: argparse.Namespace) -> None:
         return
 
     catalog = read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE)
-    if not global_catalog_has_enrollment_state(catalog):
-        print(
-            "Global context enrollment repair required: catalog is missing or invalid."
-        )
-        print("Workspace roots: " + ", ".join(str(root) for root in roots))
-        if args.format == "hook":
-            print(GLOBAL_ENROLLMENT_REPAIR_GUIDANCE)
-        return
     repo = context_repo(args.repo)
-    source = current_global_source(repo, roots)
-    if (
-        source is not None
-        and global_catalog_omits_current_project(catalog, source)
-        and not global_enrollment_deferred(config, source)
-    ):
-        print(
-            "Global context enrollment update required: the current initialized "
-            "project is missing from the approved source snapshot."
-        )
-        print("Workspace roots: " + ", ".join(str(root) for root in roots))
-        if args.format == "hook":
-            print(GLOBAL_ENROLLMENT_UPDATE_GUIDANCE)
-        return
     projects = catalog.get("projects", [])
     project_count = catalog.get("project_count", len(projects))
     records = catalog.get("records", [])
@@ -1760,14 +1448,6 @@ def try_global_search(
         )
         return None
     catalog = read_json_object(global_cache_dir() / GLOBAL_CATALOG_FILE)
-    if not global_catalog_has_enrollment_state(catalog):
-        print(
-            "Global context enrollment repair required: catalog is missing or invalid.",
-            file=sys.stderr,
-        )
-        print(GLOBAL_ENROLLMENT_REPAIR_GUIDANCE, file=sys.stderr)
-        print("Using repository-local context search.", file=sys.stderr)
-        return None
     if global_catalog_requires_refresh(catalog):
         try:
             invoke_global_backend(
@@ -3337,10 +3017,6 @@ def load_git_store_manifest(root: Path) -> dict[str, Any]:
     return manifest
 
 
-def path_content_hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
-
-
 def context_record_count(data: dict[str, Any]) -> int:
     return sum(len(data.get(collection, [])) for collection in RECORD_KEYS)
 
@@ -3442,6 +3118,7 @@ def git_store_migration_plan(
     manifest = load_git_store_manifest(store_root)
     project_moves: list[dict[str, Any]] = []
     blockers: list[str] = []
+    duplicates: list[str] = []
     seen_project_ids: dict[str, Path] = {}
     for source, project in discover_local_project_contexts(roots, repo, store_root):
         data, _ = load_context_file(source)
@@ -3470,6 +3147,14 @@ def git_store_migration_plan(
                 f"Project context store id {project_id} is duplicated in {previous} and {source}."
             )
         seen_project_ids[project_id] = source
+        registered = tuple(
+            other
+            for other in git_store_projects_by_remote(manifest, repo_remote_url(project))
+            if other != project_id
+        )
+        if registered:
+            duplicates.append(f"{source}: {', '.join(registered)}")
+            continue
         target = git_store_project_path(store_root, project_id)
         validate_git_store_target(store_root, target)
         if target.exists():
@@ -3525,41 +3210,13 @@ def git_store_migration_plan(
             "Reclassify legacy workspace applicability with move before Git "
             "store migration:\n" + "\n".join(blockers)
         )
-    token_payload = {
-        "source_mode": storage_runtime_mode(config),
-        "target_mode": "git-store",
-        "config_hash": path_content_hash(global_config_dir() / GLOBAL_CONFIG_FILE),
-        "store": str(store_root),
-        "store_id": manifest["store_id"],
-        "manifest_hash": path_content_hash(git_store_manifest_path(store_root)),
-        "upstream": {
-            "remote": upstream.remote,
-            "branch": upstream.branch,
-            "push_url_hash": hashlib.sha256(upstream.push_url.encode()).hexdigest(),
-        },
-        "projects": [
-            {
-                "project": str(item["project"]),
-                "source": str(item["source"]),
-                "source_hash": path_content_hash(item["source"]),
-                "target": str(item["target"]),
-                "target_hash": path_content_hash(item["target"]),
-            }
-            for item in project_moves
-        ],
-        "scopes": [
-            {
-                "source": str(item["source"]),
-                "source_hash": path_content_hash(item["source"]),
-                "target": str(item["target"]),
-                "target_hash": path_content_hash(item["target"]),
-            }
-            for item in scope_moves
-        ],
-    }
-    token = hashlib.sha256(
-        json.dumps(token_payload, separators=(",", ":"), sort_keys=True).encode()
-    ).hexdigest()
+    if duplicates:
+        raise SystemExit(
+            "These checkouts have local context, but the store already holds a project "
+            "for their Git remote. Move the local docs/context/context.json away so the "
+            "checkout binds to the store project, then preview again:\n"
+            + "\n".join(duplicates)
+        )
     return {
         "source_mode": storage_runtime_mode(config),
         "target_mode": "git-store",
@@ -3569,7 +3226,6 @@ def git_store_migration_plan(
         "scope_moves": tuple(scope_moves),
         "private_count": private_count,
         "upstream": upstream,
-        "token": token,
     }
 
 
@@ -3633,17 +3289,6 @@ def local_storage_migration_plan(
     config = global_config()
     source_mode = storage_runtime_mode(config)
     if source_mode != "git-store":
-        payload = {
-            "source_mode": source_mode,
-            "target_mode": "local",
-            "project_visibility": project_visibility,
-            "config_hash": path_content_hash(global_config_dir() / GLOBAL_CONFIG_FILE),
-            "projects": [],
-            "scopes": [],
-        }
-        token = hashlib.sha256(
-            json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-        ).hexdigest()
         return {
             "source_mode": source_mode,
             "target_mode": "local",
@@ -3651,7 +3296,6 @@ def local_storage_migration_plan(
             "project_moves": (),
             "scope_moves": (),
             "store_root": None,
-            "token": token,
         }
 
     configured, root, manifest = require_configured_git_store()
@@ -3735,41 +3379,6 @@ def local_storage_migration_plan(
             "Reclassify legacy workspace applicability with move before local "
             "storage migration:\n" + "\n".join(blockers)
         )
-    token_payload = {
-        "source_mode": source_mode,
-        "target_mode": "local",
-        "project_visibility": project_visibility,
-        "config_hash": path_content_hash(global_config_dir() / GLOBAL_CONFIG_FILE),
-        "store": str(root),
-        "manifest_hash": path_content_hash(git_store_manifest_path(root)),
-        "upstream": {
-            "remote": upstream.remote,
-            "branch": upstream.branch,
-            "push_url_hash": hashlib.sha256(upstream.push_url.encode()).hexdigest(),
-        },
-        "projects": [
-            {
-                "project": str(item["project"]),
-                "source": str(item["source"]),
-                "source_hash": path_content_hash(item["source"]),
-                "target": str(item["target"]),
-                "target_hash": path_content_hash(item["target"]),
-            }
-            for item in project_moves
-        ],
-        "scopes": [
-            {
-                "source": str(item["source"]),
-                "source_hash": path_content_hash(item["source"]),
-                "target": str(item["target"]),
-                "target_hash": path_content_hash(item["target"]),
-            }
-            for item in scope_moves
-        ],
-    }
-    token = hashlib.sha256(
-        json.dumps(token_payload, separators=(",", ":"), sort_keys=True).encode()
-    ).hexdigest()
     return {
         "source_mode": source_mode,
         "target_mode": "local",
@@ -3778,7 +3387,6 @@ def local_storage_migration_plan(
         "scope_moves": tuple(scope_moves),
         "store_root": root,
         "upstream": upstream,
-        "token": token,
     }
 
 
@@ -3839,8 +3447,7 @@ def print_git_store_preview(root: Path, plan: dict[str, Any]) -> None:
             )
         )
     print(f"Private XDG scope contexts retained: {plan['private_count']}")
-    print(f"Snapshot token: {plan['token']}")
-    print("No changes made. Ask the user to approve this exact snapshot token.")
+    print("No changes made. After the user confirms this plan, rerun with --yes.")
 
 
 def print_storage_migration_preview(plan: dict[str, Any]) -> None:
@@ -3896,8 +3503,7 @@ def print_storage_migration_preview(plan: dict[str, Any]) -> None:
         )
     if "private_count" in plan:
         print(f"Private XDG scope contexts retained: {plan['private_count']}")
-    print(f"Snapshot token: {plan['token']}")
-    print("No changes made. Ask the user to approve this exact snapshot token.")
+    print("No changes made. After the user confirms this plan, rerun with --yes.")
 
 
 def git_project_metadata(
@@ -4061,15 +3667,21 @@ def git_store_attach(args: argparse.Namespace) -> None:
         git_store_upstream(root)
     config = global_config()
     existing = configured_git_store(config)
-    if config:
+    occupied = (
+        bool(config)
+        if read_only
+        else existing is not None or configured_storage_runtime(config) is not None
+    )
+    if occupied:
         if not (
             existing and bool(existing.get("read_only")) == read_only
             and existing["path"] == str(root)
             and existing["store_id"] == manifest["store_id"]
         ):
             raise SystemExit(
-                f"Use a fresh PROJECT_CONTEXT_CURATOR_CONFIG_DIR for {label.lower()} attachment; "
-                "existing configuration will not be replaced."
+                f"A storage runtime is already configured; {label.lower()} attachment "
+                "will not replace it. Use storage-migrate to move existing local "
+                "context, or a fresh PROJECT_CONTEXT_CURATOR_CONFIG_DIR."
             )
     else:
         configure_git_store(root, manifest, {}, read_only=read_only)
@@ -4079,8 +3691,8 @@ def git_store_attach(args: argparse.Namespace) -> None:
         print("Snapshot only: no automatic Git sync or publication. Use --project-store-id for reads.")
     else:
         print(
-            "Writes use --project-store-id and publish per the store's write mode; "
-            "run git-store-publish until publication completes."
+            "Checkouts bind to store projects by Git remote on first use; without a "
+            "checkout use --project-store-id. Writes publish per the store's write mode."
         )
 
 
@@ -4263,13 +3875,9 @@ def storage_migrate(args: argparse.Namespace) -> None:
             else configured_roots
         )
         plan = git_store_migration_plan(repo, root, roots)
-        if not args.approve_snapshot:
+        if not args.yes:
             print_storage_migration_preview(plan)
             return
-        validate_snapshot_approval(
-            {"snapshot": plan["token"]},
-            args.approve_snapshot,
-        )
         apply_git_store_migration(root, plan)
     else:
         if args.store is not None:
@@ -4284,13 +3892,9 @@ def storage_migrate(args: argparse.Namespace) -> None:
                 "Local storage migration requires --project-visibility local or versioned."
             )
         plan = local_storage_migration_plan(args.project_visibility)
-        if not args.approve_snapshot:
+        if not args.yes:
             print_storage_migration_preview(plan)
             return
-        validate_snapshot_approval(
-            {"snapshot": plan["token"]},
-            args.approve_snapshot,
-        )
         apply_local_storage_migration(plan)
     print(f"Storage runtime configured: {args.target}")
     print(f"Project contexts moved: {len(plan['project_moves'])}")
@@ -4307,13 +3911,9 @@ def git_store_init(args: argparse.Namespace) -> None:
         else configured_roots
     )
     plan = git_store_migration_plan(repo, root, roots)
-    if not args.approve_snapshot:
+    if not args.yes:
         print_git_store_preview(root, plan)
         return
-    validate_snapshot_approval(
-        {"snapshot": plan["token"]},
-        args.approve_snapshot,
-    )
     apply_git_store_migration(root, plan)
     print(f"Git context store configured: {root}")
     print(f"Project contexts moved: {len(plan['project_moves'])}")
@@ -4373,6 +3973,17 @@ def git_store_bind(args: argparse.Namespace) -> None:
             "A repository-local context already exists. Use storage-migrate preview and "
             "exact approval to migrate it."
         )
+    bind_git_store_project(repo, project_id, configured, root, manifest)
+
+
+def bind_git_store_project(
+    repo: Path,
+    project_id: str,
+    configured: dict[str, Any],
+    root: Path,
+    manifest: dict[str, Any],
+) -> None:
+    target = git_store_project_path(root, project_id)
     data, _ = load_context_file(target)
     bindings = dict(configured["project_bindings"])
     bindings[str(repo.resolve())] = project_id
@@ -4387,6 +3998,28 @@ def git_store_bind(args: argparse.Namespace) -> None:
     render_markdown(repo, data)
     print(f"Bound project context: {repo} -> {project_id}")
     print(f"Canonical context: {target}")
+
+
+def auto_bind_git_store_project(args: argparse.Namespace) -> None:
+    """Bind an unbound checkout whose Git remote identifies exactly one store project."""
+    if (
+        TARGET_PROJECT_ID is not None
+        or args.command == "git-store-bind"
+        or getattr(args, "repo", None) is None
+    ):
+        return
+    repo = context_repo(args.repo)
+    detection = git_store_detection(repo)
+    if detection["status"] != "match":
+        return
+    configured, root, manifest = require_configured_git_store()
+    project_id = detection["matches"][0]
+    owner = manifest.get("project_owners", {}).get(project_id, "main")
+    if owner not in domain_stores.roots(sys.modules[__name__], root):
+        return
+    if not git_store_project_path(root, project_id).is_file():
+        return
+    bind_git_store_project(repo, project_id, configured, root, manifest)
 
 
 def git_store_detection(repo: Path) -> dict[str, Any]:
@@ -4436,17 +4069,17 @@ def git_store_register(args: argparse.Namespace) -> None:
         raise SystemExit(f"Unregistered project context already exists: {target}")
     payload = {
         "project_id": project_id, "remote_url": remote, "name": args.name,
-        "domain": domain, "manifest_hash": path_content_hash(git_store_manifest_path(root)),
+        "domain": domain,
         "push_url": git_store_upstream(root).push_url,
         "owner_push_url": git_store_upstream(owner).push_url,
     }
-    token = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    if not args.approve_snapshot:
+    if not args.yes:
         print(json.dumps(payload, sort_keys=True))
-        print(f"Snapshot token: {token}")
-        print("No changes made. Approve registration, then bootstrap from inspected remote sources.")
+        print(
+            "No changes made. After the user confirms, rerun with --yes, then "
+            "bootstrap from inspected remote sources."
+        )
         return
-    validate_snapshot_approval({"snapshot": token}, args.approve_snapshot)
     data = default_context()
     data["store_id"] = project_id
     data["storage_policy"] = storage_policy("git-store", "user-confirmed", False)
@@ -4549,8 +4182,8 @@ def enroll_empty_git_store_project(repo: Path, data: dict[str, Any]) -> None:
     if duplicates:
         raise SystemExit(
             f"Remote {remote_url} is already registered as project context "
-            f"{', '.join(duplicates)}. Attach this checkout with "
-            "git-store-bind --match-remote instead of initializing a new project."
+            f"{', '.join(duplicates)}. Choose one with git-store-bind "
+            "--project-store-id instead of initializing a new project."
         )
     existing_policy = data.get("storage_policy")
     data["storage_policy"] = storage_policy(
@@ -4708,10 +4341,16 @@ def status_context(args: argparse.Namespace) -> None:
             )
             detection = git_store_detection(repo)
             if detection["status"] == "match":
+                store = configured_git_store() or {}
                 print(
                     f"Known component checkout detected: {detection['matches'][0]}. "
-                    "Before onboarding, run git-store-bind --match-remote with this --repo "
-                    "to restore its existing context and domain membership. Do not initialize a duplicate."
+                    + (
+                        "This store attachment is read-only; read it with "
+                        "--project-store-id."
+                        if store.get("read_only")
+                        else "It binds to its existing context automatically on the next "
+                        "status, search, init, or write command. Do not initialize a duplicate."
+                    )
                 )
             elif detection["status"] in {"ambiguous", "conflict"}:
                 print(
@@ -5861,8 +5500,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Default and migrated project visibility required for a local target",
     )
     storage_migrate_parser.add_argument(
-        "--approve-snapshot",
-        help="User-approved token from an unchanged storage-migrate preview",
+        "--yes",
+        action="store_true",
+        help="Apply the previewed plan; without it the command only previews",
     )
     storage_migrate_parser.set_defaults(func=storage_migrate)
 
@@ -5890,8 +5530,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     git_store_init_parser.add_argument(
-        "--approve-snapshot",
-        help="User-approved token from an unchanged git-store-init preview",
+        "--yes",
+        action="store_true",
+        help="Apply the previewed plan; without it the command only previews",
     )
     git_store_init_parser.set_defaults(func=git_store_init)
 
@@ -5938,7 +5579,7 @@ def build_parser() -> argparse.ArgumentParser:
     register_parser.add_argument("--remote", required=True)
     register_parser.add_argument("--name", required=True)
     register_parser.add_argument("--domain")
-    register_parser.add_argument("--approve-snapshot")
+    register_parser.add_argument("--yes", action="store_true")
     register_parser.set_defaults(func=git_store_register)
 
     activate_parser = subparsers.add_parser(
@@ -5959,7 +5600,7 @@ def build_parser() -> argparse.ArgumentParser:
     domain_store_parser.add_argument("--remote")
     domain_store_parser.add_argument("--create-repo")
     domain_store_parser.add_argument("--visibility", choices=("private", "public"))
-    domain_store_parser.add_argument("--approve-snapshot")
+    domain_store_parser.add_argument("--yes", action="store_true")
     domain_store_parser.set_defaults(func=lambda args: domain_stores.run(sys.modules[__name__], args))
 
     global_init_parser = subparsers.add_parser(
@@ -5973,10 +5614,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         help="Root to scan recursively for docs/context/context.json; repeat as needed",
-    )
-    global_init_parser.add_argument(
-        "--approve-snapshot",
-        help="User-approved token from an unchanged global-init preview",
     )
     global_init_parser.set_defaults(func=global_init)
 
@@ -5993,28 +5630,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_repo(global_update_parser)
     global_update_parser.set_defaults(func=global_update)
-
-    global_enroll_parser = subparsers.add_parser(
-        "global-enroll",
-        help="Preview or approve a replacement snapshot of enrolled projects",
-    )
-    add_repo(global_enroll_parser)
-    global_enroll_action = global_enroll_parser.add_mutually_exclusive_group()
-    global_enroll_action.add_argument(
-        "--approve-snapshot",
-        help="User-approved token from an unchanged global-enroll preview",
-    )
-    global_enroll_action.add_argument(
-        "--defer-current",
-        action="store_true",
-        help="Persist the user's rejection of the current project's enrollment prompt",
-    )
-    global_enroll_parser.add_argument(
-        "--select-project",
-        action="append",
-        help="Add an initialized project while retaining enrolled sources; repeat on approval",
-    )
-    global_enroll_parser.set_defaults(func=global_enroll)
 
     global_status_parser = subparsers.add_parser(
         "global-status",
@@ -6312,9 +5927,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def git_store_mutation_root(args: argparse.Namespace) -> Path | None:
     if args.command == "git-store-register":
-        return configured_git_store_root() if args.approve_snapshot else None
+        return configured_git_store_root() if args.yes else None
     if args.command == "storage-migrate":
-        if not args.approve_snapshot:
+        if not args.yes:
             return None
         if args.target == "git-store":
             if args.store is None or args.project_visibility is not None:
@@ -6330,7 +5945,7 @@ def git_store_mutation_root(args: argparse.Namespace) -> Path | None:
             candidate = configured_git_store_root()
         return validate_git_store_root(candidate) if candidate is not None else None
     if args.command == "git-store-init":
-        return validate_git_store_root(args.store) if args.approve_snapshot else None
+        return validate_git_store_root(args.store) if args.yes else None
     if args.command not in GIT_STORE_MUTATING_COMMANDS:
         return None
     candidate = configured_git_store_root()
@@ -6354,30 +5969,6 @@ def is_git_store_read_command(args: argparse.Namespace) -> bool:
     if args.command == "pattern-category":
         return args.category_action == "list"
     return args.command in GIT_STORE_READ_COMMANDS
-
-
-def storage_plan_workspace_roots(args: argparse.Namespace) -> tuple[Path, ...]:
-    configured_roots = workspace_roots(global_config())
-    return (
-        validate_workspace_roots(args.workspace_root)
-        if args.workspace_root
-        else configured_roots
-    )
-
-
-def validate_git_store_approval(args: argparse.Namespace, root: Path) -> None:
-    if args.command not in {"storage-migrate", "git-store-init"}:
-        return
-    repo = context_repo(args.repo)
-    if args.command == "storage-migrate" and args.target == "local":
-        plan = local_storage_migration_plan(args.project_visibility)
-    else:
-        plan = git_store_migration_plan(
-            repo,
-            root,
-            storage_plan_workspace_roots(args),
-        )
-    validate_snapshot_approval({"snapshot": plan["token"]}, args.approve_snapshot)
 
 
 def store_route_snapshot(root: Path) -> dict[str, Any]:
@@ -6495,14 +6086,14 @@ def main(argv: list[str] | None = None) -> int:
                 print("Domain migration publication pending; reading the current canonical source.")
                 args.func(args)
                 return 0
-            raise SystemExit("A domain migration is pending. Resume domain-store with its original approved snapshot first.")
-        validate_git_store_approval(args, root)
+            raise SystemExit("A domain migration is pending. Resume it with domain-store --yes first.")
         upstream = git_store_upstream(root)
         if is_git_store_read_command(args):
             if sync_git_store_for_read(root, upstream):
                 remote = safe_display_field(upstream.remote, GLOBAL_LABEL_OUTPUT_LIMIT)
                 branch = safe_display_field(upstream.branch, GLOBAL_LABEL_OUTPUT_LIMIT)
                 print(f"Git context store refreshed: {remote}/{branch}")
+            auto_bind_git_store_project(args)
             args.func(args)
         else:
             children = domain_stores.roots(sys.modules[__name__], root)
@@ -6530,6 +6121,8 @@ def main(argv: list[str] | None = None) -> int:
             if refreshed != children:
                 raise SystemExit("Store registry changed during synchronization; retry the command.")
             route_snapshot = store_route_snapshot(root)
+            if args.command in GIT_STORE_MUTATING_COMMANDS:
+                auto_bind_git_store_project(args)
             args.func(args)
             if multiple_stores and not defer:
                 require_unchanged_remote_routes(root, upstream, route_snapshot)

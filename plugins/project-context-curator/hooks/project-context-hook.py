@@ -526,18 +526,17 @@ def session_start(payload: dict[str, Any]) -> None:
             "local-vs-versioned question is needed. Canonical mutations commit and push automatically. "
             "Use $manage-context-domains to choose main or a dedicated repository for each new domain."
         )
-        if "Known component checkout detected:" in context_status:
+        if "binds to its existing context automatically" in context_status:
             lines.append(
-                "Before project initialization or global enrollment, automatically bind this "
-                f"unique existing component with python3 {script} git-store-bind --repo {repo} "
-                "--match-remote. Then rerun status and read its restored context. "
-                "SessionStart only detected the match; it did not create a binding."
+                "This checkout's Git remote matches an existing store project. Run "
+                f"python3 {script} status --repo {repo} to bind it and read its restored "
+                "context. SessionStart only detected the match; it did not create a binding."
             )
     elif storage_unconfigured:
         lines.append(
             "Before context initialization or global onboarding, invoke "
             "$configure-context-storage so the user can choose the canonical storage "
-            "runtime and approve its deterministic snapshot."
+            "runtime and confirm its previewed plan."
         )
     elif storage_local:
         lines.append(

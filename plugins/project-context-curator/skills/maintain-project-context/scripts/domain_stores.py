@@ -718,8 +718,7 @@ def _print_preview(plan: dict[str, Any], phase: str | None = None) -> None:
     for blocker in plan["blockers"]:
         print(f"BLOCKED: {blocker}")
     if phase:
-        print(f"Pending migration phase: {phase}; rerun with the original approval to resume.")
-    print(f"Snapshot token: {plan['token']}")
+        print(f"Pending migration phase: {phase}; rerun with --yes to resume.")
 
 
 def _push(pc: Any, root: Path, journal: dict[str, Any], owner: str) -> None:
@@ -1057,7 +1056,7 @@ def run(pc: Any, args: Any) -> None:
     if configured is None:
         raise SystemExit("Domain repositories require a configured canonical Git store.")
     root = pc.validate_git_store_root(Path(configured["path"]))
-    approval = getattr(args, "approve_snapshot", None)
+    approval = getattr(args, "yes", False)
     with pc.git_store_lock(root):
         manifest = pc.load_git_store_manifest(root)
         if manifest["store_id"] != configured["store_id"]:
@@ -1075,8 +1074,6 @@ def run(pc: Any, args: Any) -> None:
         _print_preview(plan, journal["phase"] if journal else None)
         if not approval:
             return
-        if approval != plan["token"]:
-            raise SystemExit("Approval snapshot is stale or incorrect; review the current preview.")
         if plan["blockers"]:
             raise SystemExit("Domain migration is blocked; resolve the listed conflicts and preview again.")
         with ExitStack() as locks:
@@ -1086,7 +1083,7 @@ def run(pc: Any, args: Any) -> None:
                     locks.enter_context(pc.git_store_lock(child))
             if journal is None:
                 checked = _plan(pc, root, request)
-                if checked["token"] != approval:
+                if checked["token"] != plan["token"]:
                     raise SystemExit("Domain migration changed while acquiring locks; preview again.")
                 journal = {"plan": plan, "phase": "copy"}
                 _save_journal(journal_path, journal)

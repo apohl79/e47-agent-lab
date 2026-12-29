@@ -27,23 +27,13 @@ def load_project_context_module():
     return module
 
 
-def snapshot_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def configure_git_store_runtime(repo: Path, store: Path, env: dict[str, str]) -> None:
     preview = run_context("git-store-init", "--store", str(store), repo=repo, env=env)
     approved = run_context(
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -102,7 +92,7 @@ def test_init_records_normalized_remote_url_in_manifest(tmp_path: Path) -> None:
     ) == (0, ["github.com/acme/service"])
 
 
-def test_init_rejects_second_checkout_of_registered_remote(tmp_path: Path) -> None:
+def test_init_binds_second_checkout_of_registered_remote(tmp_path: Path) -> None:
     env = isolated_environment(tmp_path / "xdg")
     store = tmp_path / "store"
     first = git_repository_with_remote(
@@ -114,14 +104,124 @@ def test_init_rejects_second_checkout_of_registered_remote(tmp_path: Path) -> No
     initialize_git_store(store)
     configure_git_store_runtime(first, store, env)
     assert run_context("init", repo=first, env=env).returncode == 0
+    project_id = next(iter(manifest(store)["projects"]))
 
-    rejected = run_context("init", repo=second, env=env)
+    initialized = run_context("init", repo=second, env=env)
+    bindings = read_json(tmp_path / "xdg/config/config.json")["git_store"]["project_bindings"]
 
     assert (
-        rejected.returncode,
-        "git-store-bind --match-remote" in rejected.stderr,
+        initialized.returncode,
+        bindings[str(second.resolve())],
+        list(manifest(store)["projects"]),
+    ) == (0, project_id, [project_id])
+
+
+def test_attached_store_binds_fresh_checkout_by_remote_on_first_use(
+    tmp_path: Path,
+) -> None:
+    first_env = isolated_environment(tmp_path / "first-xdg")
+    second_env = isolated_environment(tmp_path / "second-xdg")
+    store = tmp_path / "store"
+    original = git_repository_with_remote(
+        tmp_path / "original", "git@github.com:acme/service.git"
+    )
+    fresh = git_repository_with_remote(
+        tmp_path / "fresh", "https://github.com/acme/service.git"
+    )
+    remote = initialize_git_store(store)
+    configure_git_store_runtime(original, store, first_env)
+    assert run_context("init", repo=original, env=first_env).returncode == 0
+    run_context(
+        "add-term",
+        "--term",
+        "Portable",
+        "--definition",
+        "Knowledge restored through the remote URL",
+        repo=original,
+        env=first_env,
+    )
+    project_id = next(iter(manifest(store)["projects"]))
+    clone = tmp_path / "second-store"
+    run_git(tmp_path, "clone", "--quiet", str(remote), str(clone))
+
+    attached = run_context(
+        "git-store-attach", "--store", str(clone), "--writable",
+        repo=fresh, env=second_env,
+    )
+    read_only = run_context(
+        "status", repo=fresh,
+        env={**second_env, "PROJECT_CONTEXT_CURATOR_READ_ONLY": "1"},
+    )
+    unbound = not read_json(tmp_path / "second-xdg/config/config.json")[
+        "git_store"
+    ].get("project_bindings")
+    search = run_context("search", "--query", "Portable", repo=fresh, env=second_env)
+    config = read_json(tmp_path / "second-xdg/config/config.json")
+
+    assert (attached.returncode, attached.stderr) == (0, "")
+    assert ("Known component checkout detected" in read_only.stdout, unbound) == (
+        True,
+        True,
+    )
+    assert (
+        search.returncode,
+        config["git_store"]["project_bindings"][str(fresh.resolve())],
+        "Portable" in search.stdout,
+        (fresh / "docs/context/index.md").exists(),
+        list(manifest(clone)["projects"]),
+    ) == (0, project_id, True, True, [project_id])
+
+
+def test_attach_refuses_to_replace_a_configured_local_runtime(tmp_path: Path) -> None:
+    env = isolated_environment(tmp_path / "xdg")
+    store = tmp_path / "store"
+    repo = git_repository_with_remote(
+        tmp_path / "service", "git@github.com:acme/service.git"
+    )
+    initialize_git_store(store)
+    configure_git_store_runtime(repo, store, isolated_environment(tmp_path / "other-xdg"))
+    assert run_context("init", "--visibility", "local", repo=repo, env=env).returncode == 0
+
+    attached = run_context(
+        "git-store-attach", "--store", str(store), "--writable", repo=repo, env=env
+    )
+
+    assert (
+        attached.returncode,
+        "already configured" in attached.stderr,
+        "git_store" in read_json(tmp_path / "xdg/config/config.json"),
+    ) == (1, True, False)
+
+
+def test_migration_refuses_local_context_for_a_registered_remote(tmp_path: Path) -> None:
+    first_env = isolated_environment(tmp_path / "first-xdg")
+    second_env = isolated_environment(tmp_path / "second-xdg")
+    store = tmp_path / "store"
+    original = git_repository_with_remote(
+        tmp_path / "original", "git@github.com:acme/service.git"
+    )
+    local = git_repository_with_remote(
+        tmp_path / "local", "https://github.com/acme/service.git"
+    )
+    initialize_git_store(store)
+    configure_git_store_runtime(original, store, first_env)
+    assert run_context("init", repo=original, env=first_env).returncode == 0
+    assert (
+        run_context("init", "--visibility", "local", repo=local, env=second_env).returncode
+        == 0
+    )
+
+    preview = run_context(
+        "storage-migrate", "--target", "git-store", "--store", str(store),
+        repo=local, env=second_env,
+    )
+
+    assert (
+        preview.returncode,
+        "already holds a project" in preview.stderr,
         len(manifest(store)["projects"]),
-    ) == (1, True, 1)
+        (local / "docs/context/context.json").exists(),
+    ) == (1, True, 1, True)
 
 
 def test_git_store_bind_match_remote_attaches_fresh_checkout(tmp_path: Path) -> None:

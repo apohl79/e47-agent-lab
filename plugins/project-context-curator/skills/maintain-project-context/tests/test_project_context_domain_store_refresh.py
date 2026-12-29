@@ -10,7 +10,6 @@ from test_project_context_domain_stores import (
     place_domain,
     read_json,
     successful,
-    token,
 )
 
 
@@ -27,7 +26,7 @@ def test_activation_updates_clean_child_after_main_gitlink_advances(
     arguments = ("git-store-init", "--store", str(second_store))
     preview = successful(*arguments, repo=client, env=second_env)
     successful(
-        *arguments, "--approve-snapshot", token(preview.stdout),
+        *arguments, "--yes",
         repo=client, env=second_env,
     )
     successful("git-store-activate", "--store", "cpl", repo=client, env=second_env)

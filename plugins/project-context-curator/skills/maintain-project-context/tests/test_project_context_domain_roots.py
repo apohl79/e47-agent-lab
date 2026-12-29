@@ -31,14 +31,6 @@ def config(env: dict[str, str]) -> dict[str, object]:
     return read_json(path) if path.exists() else {}
 
 
-def snapshot_token(output: str) -> str:
-    return next(
-        line.removeprefix("Snapshot token: ")
-        for line in output.splitlines()
-        if line.startswith("Snapshot token: ")
-    )
-
-
 def configure_git_store(repo: Path, store: Path, env: dict[str, str]) -> None:
     preview = run_successfully(
         "git-store-init", "--store", str(store), repo=repo, env=env
@@ -47,8 +39,7 @@ def configure_git_store(repo: Path, store: Path, env: dict[str, str]) -> None:
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )

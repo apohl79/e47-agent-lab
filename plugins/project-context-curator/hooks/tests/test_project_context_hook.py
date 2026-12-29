@@ -241,7 +241,7 @@ def test_session_start_emits_context(tmp_path: Path):
     assert "leaves all counts at 0" in text
     assert "Storage runtime mode: unconfigured" in text
     assert "$configure-context-storage" in text
-    assert "deterministic snapshot" in text
+    assert "previewed plan" in text
     assert "Updater script:" in text
     assert "Search command:" in text
     assert "Update command:" in text
@@ -313,8 +313,8 @@ def test_session_start_detects_known_checkout_without_writes_or_sync(
     result = run_hook("session-start", {"cwd": str(repo)}, env)
 
     text = result["hookSpecificOutput"]["additionalContext"]
-    assert "automatically bind this unique existing component" in text
-    assert "git-store-bind" in text and "--match-remote" in text
+    assert "matches an existing store project" in text
+    assert f"status --repo {repo}" in text
     assert "ask whether this project should use" not in text
     assert {str(path): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
     assert not (store / ".git/project-context-curator.lock").exists()
@@ -576,8 +576,9 @@ def test_session_start_reads_git_backed_canonical_project_context(
         "Automatic project context update failed" in text,
         "Context is initialized but its generated index is missing" in text,
         "ask whether this project should use Project Context Curator" in text,
-        "Global context enrollment update required" in text,
-    ) == (True, True, True, False, False, True, False, True, False, True)
+        "Global context index: active across 0 projects" in text,
+        "enrollment" in text,
+    ) == (True, True, True, False, False, True, False, True, False, True, False)
 
 
 def test_context_admission_policy_is_aligned_across_agent_surfaces(
@@ -764,14 +765,16 @@ def test_session_start_requests_global_onboarding_when_index_is_disabled(
     ) == (True, True)
 
 
-def test_session_start_requests_approved_repair_when_catalog_is_missing(
-    tmp_path: Path,
+@pytest.mark.parametrize("catalog_sources", (None, []), ids=("missing", "empty"))
+def test_session_start_never_requests_enrollment(
+    tmp_path: Path, catalog_sources: list[dict[str, str]] | None
 ) -> None:
-    repo = tmp_path / "repo"
     workspace = tmp_path / "workspace"
-    repo.mkdir()
-    workspace.mkdir()
+    repo = workspace / "repo"
+    repo.mkdir(parents=True)
     write_context(repo)
+    if catalog_sources is not None:
+        write_global_catalog(tmp_path, catalog_sources)
 
     proc = run_hook_process(
         "session-start",
@@ -781,110 +784,10 @@ def test_session_start_requests_approved_repair_when_catalog_is_missing(
     text = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
 
     assert (
-        "Global context enrollment repair required" in text,
-        "preview global-enroll" in text,
-        "ask the user to approve that snapshot" in text,
-    ) == (True, True, True)
-
-
-def test_session_start_requests_enrollment_when_current_project_is_missing(
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    repo = workspace / "repo"
-    repo.mkdir(parents=True)
-    write_context(repo)
-    write_global_catalog(tmp_path, [])
-
-    proc = run_hook_process(
-        "session-start",
-        {"cwd": str(repo)},
-        env=enabled_global_environment(tmp_path, workspace),
-    )
-    text = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    assert (
-        "Global context enrollment update required" in text,
-        "current initialized project is missing" in text,
-        "preview global-enroll" in text,
-        "ask the user to approve that snapshot" in text,
-    ) == (True, True, True, True)
-
-
-def test_session_start_does_not_request_enrollment_for_current_source(
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    repo = workspace / "repo"
-    repo.mkdir(parents=True)
-    write_context(repo)
-    source = repo / "docs/context/context.json"
-    write_global_catalog(
-        tmp_path,
-        [
-            {
-                "source_path": str(source),
-                "project_path": str(repo),
-                "workspace_root": str(workspace),
-            }
-        ],
-    )
-
-    proc = run_hook_process(
-        "session-start",
-        {"cwd": str(repo)},
-        env=enabled_global_environment(tmp_path, workspace),
-    )
-    text = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    assert "Global context enrollment update required" not in text
-
-
-def test_rejected_enrollment_defers_the_current_project_prompt(
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    repo = workspace / "repo"
-    repo.mkdir(parents=True)
-    write_context(repo)
-    write_global_catalog(tmp_path, [])
-    env = enabled_global_environment(tmp_path, workspace)
-
-    deferred = run_updater_process(
-        "global-enroll", "--defer-current", repo=repo, env=env
-    )
-    config = json.loads((tmp_path / "config/config.json").read_text(encoding="utf-8"))
-    proc = run_hook_process("session-start", {"cwd": str(repo)}, env=env)
-    text = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    assert (
-        deferred.returncode,
-        "Deferred global enrollment prompt" in deferred.stdout,
-        config["global_enrollment_deferrals"][str(repo)]["source_path"],
-        "Global context enrollment update required" in text,
-    ) == (0, True, str(repo / "docs/context/context.json"), False)
-
-
-def test_session_start_ignores_a_deferral_for_a_different_context_source(
-    tmp_path: Path,
-) -> None:
-    workspace = tmp_path / "workspace"
-    repo = workspace / "repo"
-    repo.mkdir(parents=True)
-    write_context(repo)
-    write_global_catalog(tmp_path, [])
-    env = enabled_global_environment(tmp_path, workspace)
-    config_path = tmp_path / "config/config.json"
-    config = json.loads(config_path.read_text(encoding="utf-8"))
-    config["global_enrollment_deferrals"] = {
-        str(repo): {"source_path": str(tmp_path / "obsolete/context.json")}
-    }
-    config_path.write_text(json.dumps(config), encoding="utf-8")
-
-    proc = run_hook_process("session-start", {"cwd": str(repo)}, env=env)
-    text = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
-
-    assert "Global context enrollment update required" in text
+        "Global context index: active across 0 projects" in text,
+        "enrollment" in text,
+        "global-enroll" in text,
+    ) == (True, False, False)
 
 
 def test_hooks_are_silent_when_context_is_ignored(tmp_path: Path):

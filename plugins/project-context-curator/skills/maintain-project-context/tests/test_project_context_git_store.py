@@ -36,15 +36,6 @@ def initialize_git_project(repo: Path, env: dict[str, str]) -> None:
     assert initialized.returncode == 0
 
 
-def snapshot_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def test_approved_git_store_migration_moves_shareable_context_and_keeps_private_xdg(
     tmp_path: Path,
 ) -> None:
@@ -104,8 +95,7 @@ def test_approved_git_store_migration_moves_shareable_context_and_keeps_private_
         str(store),
         "--workspace-root",
         str(workspace),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=repo,
         env=env,
     )
@@ -211,51 +201,6 @@ def test_git_store_rejects_symlinked_destination_without_writing_outside(
     ) == (1, True, True, (), False)
 
 
-def test_git_store_rejects_stale_snapshot_without_partial_migration(
-    tmp_path: Path,
-) -> None:
-    env = isolated_environment(tmp_path / "xdg")
-    repo = tmp_path / "repo"
-    store = tmp_path / "store"
-    initialize_git_project(repo, env)
-    initialize_git_store(store)
-    preview = run_context(
-        "git-store-init",
-        "--store",
-        str(store),
-        repo=repo,
-        env=env,
-    )
-    config_path = tmp_path / "xdg/config/config.json"
-    config_before = config_path.read_bytes()
-    run_context(
-        "add-term",
-        "--term",
-        "Changed",
-        "--definition",
-        "Changed after preview",
-        repo=repo,
-        env=env,
-    )
-    approved = run_context(
-        "git-store-init",
-        "--store",
-        str(store),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
-        repo=repo,
-        env=env,
-    )
-
-    assert (
-        approved.returncode,
-        "snapshot changed" in approved.stderr.casefold(),
-        (repo / "docs/context/context.json").exists(),
-        (store / "project-context-store.json").exists(),
-        config_path.read_bytes(),
-    ) == (1, True, True, False, config_before)
-
-
 def test_configured_git_store_is_canonical_for_new_project_writes(
     tmp_path: Path,
 ) -> None:
@@ -276,8 +221,7 @@ def test_configured_git_store_is_canonical_for_new_project_writes(
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(preview.stdout),
+        "--yes",
         repo=first,
         env=env,
     )
@@ -424,8 +368,7 @@ def test_existing_git_store_can_bind_a_fresh_checkout_by_stable_store_id(
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(first_preview.stdout),
+        "--yes",
         repo=original,
         env=first_env,
     )
@@ -438,8 +381,7 @@ def test_existing_git_store_can_bind_a_fresh_checkout_by_stable_store_id(
         "git-store-init",
         "--store",
         str(store),
-        "--approve-snapshot",
-        snapshot_token(second_preview.stdout),
+        "--yes",
         repo=fresh,
         env=second_env,
     )

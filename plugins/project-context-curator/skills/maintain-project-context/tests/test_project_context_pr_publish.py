@@ -22,7 +22,6 @@ from test_project_context_domain_stores import configured_store, domain_remote, 
 from test_project_context_git_sync import (
     add_term,
     configure_store,
-    snapshot_token,
     store_context_path,
 )
 
@@ -188,7 +187,7 @@ def test_auto_policy_bootstraps_when_remote_main_does_not_exist(tmp_path: Path) 
     arguments = ("git-store-init", "--store", str(store))
     preview = run_context(*arguments, repo=repo, env=env)
     result = run_context(
-        *arguments, "--approve-snapshot", snapshot_token(preview.stdout),
+        *arguments, "--yes",
         repo=repo, env=env,
     )
 

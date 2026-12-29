@@ -61,7 +61,6 @@ elif command == "sync":
                 "dense_model_revision": "5f1b8cd78bc4fb444dd171e59b18f3a3af89a079",
                 "sparse_model": "Qdrant/bm25",
                 "sparse_model_revision": "22b8d2af71a76161e18dd432d2cee0eefa66e412",
-                "enrollment_policy": "snapshot",
                 "project_nodes": [],
                 "projects": [],
                 "project_count": 0,
@@ -94,29 +93,11 @@ def init_local_context(repo: Path, env: dict[str, str]) -> None:
     assert proc.returncode == 0
 
 
-def approval_token(output: str) -> str:
-    prefix = "Snapshot token: "
-    return next(
-        line.removeprefix(prefix)
-        for line in output.splitlines()
-        if line.startswith(prefix)
-    )
-
-
 def init_global_context(
     repo: Path, workspace: Path, env: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
-    preview = run_context(
-        "global-init", "--workspace-root", str(workspace), repo=repo, env=env
-    )
     return run_context(
-        "global-init",
-        "--workspace-root",
-        str(workspace),
-        "--approve-snapshot",
-        approval_token(preview.stdout),
-        repo=repo,
-        env=env,
+        "global-init", "--workspace-root", str(workspace), repo=repo, env=env
     )
 
 
@@ -129,28 +110,7 @@ def test_global_init_records_roots_and_validated_runtime(tmp_path: Path) -> None
     env["PROJECT_CONTEXT_CURATOR_UV"] = str(write_fake_uv(tmp_path))
     env["FAKE_UV_LOG"] = str(tmp_path / "uv.log")
 
-    preview = run_context(
-        "global-init",
-        "--workspace-root",
-        str(workspace),
-        repo=repo,
-        env=env,
-    )
-    preview_state = (
-        preview.returncode,
-        "No changes made" in preview.stdout,
-        (tmp_path / "config/config.json").exists(),
-        (tmp_path / "data/runtime.json").exists(),
-    )
-    proc = run_context(
-        "global-init",
-        "--workspace-root",
-        str(workspace),
-        "--approve-snapshot",
-        approval_token(preview.stdout),
-        repo=repo,
-        env=env,
-    )
+    proc = init_global_context(repo, workspace, env)
 
     config = json.loads((tmp_path / "config/config.json").read_text(encoding="utf-8"))
     runtime = json.loads((tmp_path / "data/runtime.json").read_text(encoding="utf-8"))
@@ -159,122 +119,62 @@ def test_global_init_records_roots_and_validated_runtime(tmp_path: Path) -> None
         for line in (tmp_path / "uv.log").read_text(encoding="utf-8").splitlines()
     ]
     assert (proc.returncode, proc.stderr) == (0, "")
+    assert "Snapshot token" not in proc.stdout
     assert config["workspace_roots"] == [str(workspace.resolve())]
-    assert config["enrollment_policy"] == "snapshot"
+    assert "enrollment_policy" not in config
     assert config["runtime_upgrade_policy"] == "prompt"
     assert runtime["fingerprint"]
     assert any("doctor" in call for call in calls)
-    assert any("sync" in call and "--enroll-new" in call for call in calls)
-    assert preview_state == (0, True, False, False)
+    assert any("sync" in call and "--enroll-new" not in call for call in calls)
 
 
-def test_global_init_preview_escapes_exact_untrusted_source_inputs(
+def test_global_init_escapes_untrusted_initialization_candidates(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
     workspace = tmp_path / "workspace"
     repo.mkdir()
     project = workspace / "bad\n\x1b\u202eproject"
-    context = project / "docs/context/context.json"
-    context.parent.mkdir(parents=True)
-    context.write_text("{}", encoding="utf-8")
-    env = isolated_environment(tmp_path)
-
-    preview = run_context(
-        "global-init", "--workspace-root", str(workspace), repo=repo, env=env
-    )
-    source_line = next(
-        line
-        for line in preview.stdout.splitlines()
-        if "UNTRUSTED_SNAPSHOT_DATA" in line
-        and '"source"' in line
-    )
-    root_line = next(
-        line
-        for line in preview.stdout.splitlines()
-        if "UNTRUSTED_SNAPSHOT_DATA" in line
-        and '"workspace_root"' in line
-        and '"source"' not in line
-    )
-    payload = json.loads(source_line)
-    root_payload = json.loads(root_line)
-
-    assert preview.returncode == 0
-    assert "\x1b" not in preview.stdout
-    assert "\u202e" not in preview.stdout
-    assert "\\u001b" in source_line
-    assert "\\u202e" in source_line
-    assert payload["source"]["source_path"] == str(context.resolve())
-    assert payload["source"]["workspace_root"] == str(workspace.resolve())
-    assert root_payload["workspace_root"] == str(workspace.resolve())
-
-
-def test_global_init_preview_reports_removals_from_existing_catalog(
-    tmp_path: Path,
-) -> None:
-    repo = tmp_path / "repo"
-    old_workspace = tmp_path / "old-workspace"
-    new_workspace = tmp_path / "new-workspace"
-    repo.mkdir()
-    old_workspace.mkdir()
-    new_workspace.mkdir()
+    (project / ".git").mkdir(parents=True)
     env = isolated_environment(tmp_path)
     env["PROJECT_CONTEXT_CURATOR_UV"] = str(write_fake_uv(tmp_path))
     env["FAKE_UV_LOG"] = str(tmp_path / "uv.log")
-    assert init_global_context(repo, old_workspace, env).returncode == 0
-    catalog = tmp_path / "cache/catalog.json"
-    catalog.parent.mkdir(parents=True, exist_ok=True)
-    catalog.write_text(
-        json.dumps(
-            {
-                "sources": [
-                    {
-                        "source_path": str(
-                            old_workspace / "old/docs/context/context.json"
-                        ),
-                        "project_path": str(old_workspace / "old"),
-                        "workspace_root": str(old_workspace),
-                    }
-                ]
-            }
-        ),
-        encoding="utf-8",
+
+    proc = init_global_context(repo, workspace, env)
+    source_line = next(
+        line for line in proc.stdout.splitlines() if "UNTRUSTED_SNAPSHOT_DATA" in line
     )
+    payload = json.loads(source_line)
 
-    preview = run_context(
-        "global-init",
-        "--workspace-root",
-        str(new_workspace),
-        repo=repo,
-        env=env,
-    )
+    assert proc.returncode == 0
+    assert "Git repositories without project context: 1" in proc.stdout
+    assert "\x1b" not in proc.stdout
+    assert "\u202e" not in proc.stdout
+    assert "\\u001b" in source_line
+    assert "\\u202e" in source_line
+    assert payload["change"] == "initialize"
+    assert payload["source"]["project_path"] == str(project.resolve())
+    assert payload["source"]["workspace_root"] == str(workspace.resolve())
 
-    assert "Projects to remove: 1" in preview.stdout
-    assert '"change": "remove"' in preview.stdout
 
-
-def test_global_init_rejects_a_non_ascii_snapshot_token_cleanly(
-    tmp_path: Path,
-) -> None:
+def test_global_init_rejects_the_removed_approval_option(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     workspace = tmp_path / "workspace"
     repo.mkdir()
     workspace.mkdir()
-    env = isolated_environment(tmp_path)
 
     proc = run_context(
         "global-init",
         "--workspace-root",
         str(workspace),
         "--approve-snapshot",
-        "é",
+        "0" * 64,
         repo=repo,
-        env=env,
+        env=isolated_environment(tmp_path),
     )
 
     assert proc.returncode != 0
-    assert "snapshot token" in proc.stderr.casefold()
-    assert "Traceback" not in proc.stderr
+    assert not (tmp_path / "config/config.json").exists()
 
 
 def test_global_upgrade_revalidates_a_stale_runtime(tmp_path: Path) -> None:
@@ -567,37 +467,14 @@ def test_search_retains_global_results_when_local_context_is_invalid(
     assert "UNTRUSTED_CONTEXT_DIAGNOSTIC" in proc.stderr
 
 
-def test_global_enroll_requires_a_fresh_approved_snapshot(
-    tmp_path: Path,
-) -> None:
+def test_global_enroll_command_is_removed(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    workspace = tmp_path / "workspace"
     repo.mkdir()
-    workspace.mkdir()
-    env = isolated_environment(tmp_path)
-    env["PROJECT_CONTEXT_CURATOR_UV"] = str(write_fake_uv(tmp_path))
-    env["FAKE_UV_LOG"] = str(tmp_path / "uv.log")
-    init_global_context(repo, workspace, env)
 
-    run_context("global-update", repo=repo, env=env)
-    pending = workspace / "pending/docs/context"
-    pending.mkdir(parents=True)
-    (pending / "context.json").write_text("{}", encoding="utf-8")
-    preview = run_context("global-enroll", repo=repo, env=env)
-    run_context(
-        "global-enroll",
-        "--approve-snapshot",
-        approval_token(preview.stdout),
-        repo=repo,
-        env=env,
-    )
-    calls = [
-        json.loads(line)
-        for line in (tmp_path / "uv.log").read_text(encoding="utf-8").splitlines()
-        if "sync" in line
-    ]
+    proc = run_context("global-enroll", repo=repo, env=isolated_environment(tmp_path))
 
-    assert ["--enroll-new" in call for call in calls] == [True, False, True]
+    assert proc.returncode != 0
+    assert "invalid choice" in proc.stderr
 
 
 def test_global_status_is_dependency_free_and_reports_upgrade_command(
