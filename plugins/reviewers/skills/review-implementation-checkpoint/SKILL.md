@@ -108,6 +108,12 @@ Tell the reviewer to:
    concrete finding.
 7. Make no changes.
 
+Reviewer messages do not survive context compaction. As soon as a finding
+arrives, save its full block verbatim (with `FINDING_ID`, snapshot identifier, and
+disposition) to a durable file under the task's scratch or worktree location,
+or record the rollout path where it can be read. A closure must be written from
+that saved block, not from memory.
+
 Require either exactly `STATUS: OK` or one block per finding:
 
 ```text
@@ -158,7 +164,11 @@ and report the proposed prevention without changing files. Otherwise:
    `CLOSURE_STATUS: COMPLETE` record with the checkpoint evidence.
 7. Send the fix and closure to the same reviewer when reuse is available;
    otherwise run one narrow verification pass.
-8. Accept the checkpoint only when the reviewer verifies the fix, the
+8. Do not commit, merge, push, or hand the work off while any verified
+   introduced finding lacks `CLOSURE_STATUS: COMPLETE`. Writing the closure is
+   the implementing agent's job and is never left as a decision for the user;
+   only admitting its `CONTEXT_CANDIDATE` into durable context is conditional.
+   Accept the checkpoint only when the reviewer verifies the fix, the
    prevention claim is supported, and every verified introduced finding has a
    complete shared closure. Do not accept `STATUS: OK` alone.
 
@@ -188,7 +198,8 @@ Report:
 - reviewer used or why no independent reviewer was available;
 - accepted, rejected, and deferred findings;
 - fixes and focused verification;
-- complete or proposed shared closures for introduced bugs;
+- `CLOSURES: <FINDING_ID -> CLOSURE_STATUS>` for every introduced finding, or
+  `CLOSURES: none`; a finding without `COMPLETE` blocks the commit;
 - the next verified checkpoint base as an immutable snapshot identifier, or
   `none (final working-tree checkpoint)`; and
 - any recommended escalation or pending context candidate.

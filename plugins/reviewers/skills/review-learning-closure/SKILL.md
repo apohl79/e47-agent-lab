@@ -64,6 +64,13 @@ reviewer is available; otherwise perform one narrow verification pass.
 After two failed fix-and-verify cycles for the same root cause, stop automatic
 retries and report the evidence and escalation need.
 
+## Commit Gate
+
+A complete closure is a precondition for committing, merging, or handing off
+the fix. Do not defer it to the user or to a later turn. Build it from the
+reviewer's saved finding block; if that block is missing, search the session
+rollout for the `FINDING_ID` before concluding the evidence is lost.
+
 ## Handle Context Candidates
 
 Treat `CONTEXT_CANDIDATE` as a candidate, not a write instruction. Let Project
